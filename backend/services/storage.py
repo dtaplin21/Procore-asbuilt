@@ -26,6 +26,7 @@ UPLOAD_ROOT = Path(__file__).parent.parent / "uploads"
 
 # Projects created from the dashboard before any Procore sync.
 LOCAL_COMPANY_PROCORE_ID = "local"
+LOCAL_USER_EMAIL = "local@localhost"
 
 
 def ensure_parent_dir(path: Path) -> None:
@@ -66,6 +67,8 @@ from typing import Any, Dict, List, Literal, Optional, Sequence, Set, cast
 
 from models.models import (
     Company,
+    User,
+    UserCompany,
     Project,
     Finding,
     JobQueue,
@@ -146,6 +149,57 @@ class StorageService:
         self.db.flush()
         return company
 
+    def ensure_local_user_for_company(self, company_id: int) -> User:
+        """Member required by job queue rows (render, index, inspection match)."""
+        user = (
+            self.db.query(User)
+            .filter(User.email == LOCAL_USER_EMAIL)
+            .one_or_none()
+        )
+        if user is None:
+            user = self.db.query(User).order_by(User.id.asc()).first()
+        if user is None:
+            user = User(email=LOCAL_USER_EMAIL)
+            self.db.add(user)
+            self.db.flush()
+        link = (
+            self.db.query(UserCompany)
+            .filter(
+                UserCompany.user_id == user.id,
+                UserCompany.company_id == company_id,
+            )
+            .one_or_none()
+        )
+        if link is None:
+            self.db.add(
+                UserCompany(
+                    user_id=cast(int, user.id),
+                    company_id=company_id,
+                    role="admin",
+                )
+            )
+            self.db.flush()
+        return user
+
+    def job_user_id_for_project(self, project_id: int) -> int:
+        """User id for a JobQueue row. Creates a local user when the database has none."""
+        project = self.get_project(project_id)
+        if project is None:
+            raise ValueError(f"Project {project_id} not found")
+
+        membership = (
+            self.db.query(UserCompany)
+            .filter(UserCompany.company_id == project.company_id)
+            .first()
+        )
+        if membership is not None:
+            return cast(int, membership.user_id)
+
+        user = self.db.query(User).order_by(User.id.asc()).first()
+        if user is None:
+            user = self.ensure_local_user_for_company(cast(int, project.company_id))
+        return cast(int, user.id)
+
     def create_local_project(self, name: str) -> Project:
         """Create a project with no drawings, evidence, or inspection runs."""
         cleaned = name.strip()
@@ -159,6 +213,8 @@ class StorageService:
             status="active",
         )
         self.db.add(project)
+        self.db.flush()
+        self.ensure_local_user_for_company(cast(int, company.id))
         self.db.commit()
         self.db.refresh(project)
         return project

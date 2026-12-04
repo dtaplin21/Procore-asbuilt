@@ -34,10 +34,9 @@ def _resolve_user_id_for_project(db: Session, project_id: int) -> int:
     if uc:
         return cast(int, uc.user_id)
 
-    user = db.query(User).order_by(User.id.asc()).first()
-    if not user:
-        raise ValueError("No users in database; cannot enqueue drawing render job")
-    return cast(int, user.id)
+    from services.storage import StorageService
+
+    return StorageService(db).job_user_id_for_project(project_id)
 
 
 def enqueue_drawing_render_job(

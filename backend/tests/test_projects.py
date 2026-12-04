@@ -47,6 +47,19 @@ def test_create_project_starts_empty(client: TestClient, db_session) -> None:
         db_session.commit()
 
 
+def test_job_user_is_created_when_database_has_none(db_session, project: Project) -> None:
+    from models.models import User
+    from services.storage import StorageService
+
+    if db_session.query(User).count():
+        return
+    user_id = StorageService(db_session).job_user_id_for_project(cast(int, project.id))
+    created = db_session.get(User, user_id)
+    assert created is not None
+    assert created.email == "local@localhost"
+    db_session.rollback()
+
+
 def test_create_project_rejects_blank_name(client: TestClient) -> None:
     response = client.post("/api/projects", json={"name": "   "})
     assert response.status_code == 400

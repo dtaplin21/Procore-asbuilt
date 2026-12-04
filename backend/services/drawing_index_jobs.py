@@ -98,10 +98,9 @@ def _resolve_user_id_for_project(db: Session, project_id: int) -> int:
     if uc is not None:
         return cast(int, uc.user_id)
 
-    user = db.query(User).order_by(User.id.asc()).first()
-    if user is None:
-        raise ValueError("No users in database; cannot enqueue drawing index job")
-    return cast(int, user.id)
+    from services.storage import StorageService
+
+    return StorageService(db).job_user_id_for_project(project_id)
 
 
 def clear_drawing_index_artifacts(session: Session, drawing_id: int) -> None:
