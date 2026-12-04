@@ -59,6 +59,12 @@ class ProjectCreate(ProjectBase):
     pass
 
 
+class LocalProjectCreate(BaseModel):
+    """Dashboard create: a name only. Documents are imported later."""
+
+    name: str = Field(..., min_length=1, max_length=200)
+
+
 class ProjectUpdate(BaseModel):
     name: Optional[str] = Field(default=None, min_length=1)
     status: Optional[ProjectStatus] = None

@@ -2,6 +2,7 @@ import type {
   DashboardSummaryResponse,
   DrawingDeleteSummaryResponse,
   JobListResponse,
+  ProjectResponse,
 } from "@shared/schema";
 
 import { apiRequest, readApiError, requestJson, resolveFetchUrl } from "@/lib/api/http";
@@ -12,6 +13,14 @@ export type FetchProjectDashboardSummaryOptions = {
   /** Passed as `user_id` for Procore company context on the dashboard. */
   userId?: string | null;
 };
+
+/** POST /api/projects — empty project; documents are imported afterward. */
+export async function createProject(name: string): Promise<ProjectResponse> {
+  return requestJson<ProjectResponse>("/api/projects", {
+    method: "POST",
+    body: JSON.stringify({ name }),
+  });
+}
 
 /**
  * GET /api/projects/{project_id}/dashboard/summary

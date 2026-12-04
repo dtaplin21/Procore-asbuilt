@@ -11,6 +11,7 @@ from services.drawing_workspace import drawing_file_api_path, serialize_drawing_
 from services.drawing_render_jobs import enqueue_drawing_render_job
 from services.storage import StorageService
 from models.schemas import (
+    LocalProjectCreate,
     ProjectResponse,
     ProjectListResponse,
     DashboardSummaryResponse,
@@ -44,6 +45,18 @@ async def get_projects(
         limit=limit,
         offset=offset,
     )
+
+
+@router.post("", response_model=ProjectResponse, status_code=201)
+def create_project(body: LocalProjectCreate, db: Session = Depends(get_db)):
+    """Create an empty project. Master and inspection files are imported later."""
+    storage = StorageService(db)
+    try:
+        project = storage.create_local_project(body.name)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return project
+
 
 @router.get("/{project_id}", response_model=ProjectResponse)
 async def get_project(project_id: int, db: Session = Depends(get_db)):

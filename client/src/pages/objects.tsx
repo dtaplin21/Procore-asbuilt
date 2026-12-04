@@ -32,8 +32,6 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { StatusBadge } from "@/components/status-badge";
 import DrawingComparisonWorkspace from "@/components/drawings/DrawingComparisonWorkspace";
 import InspectionRunsPanel from "@/components/drawing-workspace/inspection_runs_panel";
 import { RegionEditor } from "@/components/drawing-workspace/region_editor";
@@ -57,7 +55,6 @@ import {
   isDrawingIndexInProgress,
 } from "@/lib/drawing-index/format_index_summary";
 import { fetchMasterDrawing } from "@/lib/api/drawing_workspace";
-import { toOverlayRegions } from "@/lib/drawing-overlays/inspection_overlay";
 import type { RenderableRegion } from "@/lib/drawing-regions/region_display";
 import { objectsPagePathWithParams } from "@/lib/objectsRoute";
 import { useActiveProject } from "@/contexts/active_project_context";
@@ -245,8 +242,6 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
     drawingId: overlayDrawingId ?? undefined,
     runId: runIdFromUrlRaw ?? null,
   });
-  const overlayRegions = useMemo(() => toOverlayRegions(overlays), [overlays]);
-
   const regionSummaryQuery = useRegionInspectionSummary({
     projectId: selectedProjectId,
     masterDrawingId: selectedMasterDrawingId,
@@ -372,16 +367,6 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
     regionIdFromUrlRaw,
   ]);
 
-  const SEVERITY_RANK = { low: 1, medium: 2, high: 3, critical: 4 } as const;
-  const MISMATCH_THRESHOLD = "high" as const;
-  const thresholdRank = SEVERITY_RANK[MISMATCH_THRESHOLD];
-  const mismatchCount = overlayRegions.filter((region) => {
-    const rank =
-      SEVERITY_RANK[region.severity as keyof typeof SEVERITY_RANK] ?? 0;
-    return rank >= thresholdRank || region.reviewBadge === "failed";
-  }).length;
-  const showMismatchBanner = mismatchCount > 0;
-
   const filteredObjects = objects?.filter((obj) => {
     const matchesSearch = 
       obj.objectId.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -403,30 +388,16 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
   }, {} as Record<string, { total: number; byStatus: Record<string, number> }>);
 
   return (
-    <div className="p-6 space-y-6 max-w-7xl mx-auto" data-testid="objects-page">
-      {/* Mismatch Banner: severity >= threshold */}
-      {showMismatchBanner && (
-        <Alert variant="destructive" className="border-destructive/50">
-          <AlertTriangle className="h-4 w-4" />
-          <AlertTitle>Drawing Mismatches Detected</AlertTitle>
-          <AlertDescription>
-            <span>
-              {mismatchCount} inspection overlay
-              {mismatchCount > 1 ? " regions" : " region"} with severity{" "}
-              {MISMATCH_THRESHOLD} or higher (or failed status). Review overlays
-              in the inspection runs panel.
-            </span>
-          </AlertDescription>
-        </Alert>
-      )}
-
+    <div className="mx-auto w-full max-w-[1800px] space-y-6 p-4 md:p-6" data-testid="objects-page">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold flex items-center gap-2" data-testid="text-page-title">
             <Layers className="w-6 h-6 text-muted-foreground" />
-            Object Recognition
+            Master Drawing
           </h1>
-          <p className="text-muted-foreground">AI-recognized construction objects and their status</p>
+          <p className="text-muted-foreground">
+            Mark inspected areas on the sheet with a finger. Choose a color, drag, then save.
+          </p>
           {activeProjectId != null && activeProjectName ? (
             <p className="mt-2 text-sm text-muted-foreground" data-testid="objects-project-header">
               Project:{" "}
@@ -473,63 +444,12 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
         </div>
       </div>
 
-      {/* Object Statistics */}
-      {objectStats && Object.keys(objectStats).length > 0 && (
-        <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-6 gap-4">
-          {Object.entries(objectStats).slice(0, 6).map(([type, stats]) => (
-            <Card key={type}>
-              <CardContent className="p-4">
-                <p className="text-sm font-medium text-muted-foreground capitalize">{type}s</p>
-                <p className="text-2xl font-bold">{stats.total}</p>
-                <div className="flex items-center gap-1 mt-2">
-                  {Object.entries(stats.byStatus).slice(0, 3).map(([status, count]) => (
-                    <Tooltip key={status}>
-                      <TooltipTrigger asChild>
-                        <div 
-                          className={`h-1.5 rounded-full ${statusConfig[status as ObjectStatus]?.color || 'bg-foreground/30'}`}
-                          style={{ width: `${(count / stats.total) * 100}%`, minWidth: '4px' }}
-                        />
-                      </TooltipTrigger>
-                      <TooltipContent>
-                        <p className="text-xs">{statusConfig[status as ObjectStatus]?.label}: {count}</p>
-                      </TooltipContent>
-                    </Tooltip>
-                  ))}
-                </div>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
-      )}
-
-      {/* Procore Writeback */}
-      {selectedProjectId ? (
-        <ProcoreWritebackPanel
-          projectId={selectedProjectId}
-          procoreUserId={procoreUserId ?? null}
-          projectName={activeProjectName}
-          masterDrawingId={selectedMasterDrawingId}
-        />
-      ) : (
-        <Card>
-          <CardContent className="py-8 text-center text-muted-foreground">
-            <p className="text-sm">
-              Choose a project on the{" "}
-              <Link href="/" className="text-primary hover:underline">
-                Dashboard
-              </Link>{" "}
-              to write inspection results back to Procore.
-            </p>
-          </CardContent>
-        </Card>
-      )}
-
       {/* Drawing Viewer — master sheet source (master candidates only) */}
       <Card>
         <CardHeader className="space-y-4 pb-4">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
             <div className="space-y-1">
-              <CardTitle className="shrink-0">Drawing Viewer</CardTitle>
+              <CardTitle className="shrink-0">Master sheet</CardTitle>
               {selectedProjectId != null ? (
                 <div className="space-y-1">
                   <p
@@ -658,9 +578,9 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
           </div>
         </CardHeader>
         <CardContent className="pt-0">
-          <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_380px]">
+          <div className="grid grid-cols-1 gap-4">
             <div className="flex flex-col gap-2">
-              <div className="relative min-h-[480px] overflow-hidden rounded-lg border bg-muted/30">
+              <div className="relative min-h-[70vh] overflow-hidden rounded-lg border bg-muted/30">
                 {!selectedProjectId ? (
                 <div className="flex min-h-[320px] flex-col items-center justify-center gap-2 border-2 border-dashed border-muted-foreground/25 p-8 text-center text-muted-foreground">
                   <Layers className="h-12 w-12 opacity-50" />
@@ -723,6 +643,7 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
                   onRegionClick={handleRegionClick}
                   canvasTool={selectedTool}
                   fitToken={fitToken}
+                  touchInspection
                 />
               )}
               </div>
@@ -740,35 +661,72 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
                 </p>
               ) : null}
 
-              {!overlaysLoading &&
-              selectedMasterDrawingId != null &&
-              overlays.length === 0 &&
-              !isManagingRegions ? (
-                <p className="text-sm text-muted-foreground">
-                  No inspection findings yet for this drawing
-                  {selectedInspectionRunId != null ? " on this run" : ""}. Upload an inspection
-                  document on the Inspections tab to get started.
+              {!isManagingRegions && selectedMasterDrawingId != null ? (
+                <p className="text-sm text-muted-foreground" data-testid="touch-inspection-hint">
+                  Highlight is off until you pick a color. Drag across the sheet, then save. Saved
+                  color marks that area as inspected.
                 </p>
               ) : null}
             </div>
 
             {selectedProjectId != null && selectedMasterDrawingId != null && !isManagingRegions ? (
-              <aside className="rounded-lg border border-border bg-card p-4 shadow-sm">
-                <InspectionRunsPanel
-                  projectId={selectedProjectId}
-                  masterDrawingId={selectedMasterDrawingId}
-                  selectedRunId={selectedInspectionRunId}
-                  onSelectRun={handleSelectInspectionRun}
-                  overlays={overlays}
-                  overlaysLoading={overlaysLoading}
-                  focusedOverlayId={overlayIdFromUrlRaw ?? null}
-                  onFocusOverlay={handleFocusOverlay}
-                />
-              </aside>
+              <details className="rounded-lg border border-border bg-card p-4 shadow-sm">
+                <summary className="cursor-pointer text-sm font-medium">Inspection history</summary>
+                <div className="pt-4">
+                  <InspectionRunsPanel
+                    projectId={selectedProjectId}
+                    masterDrawingId={selectedMasterDrawingId}
+                    selectedRunId={selectedInspectionRunId}
+                    onSelectRun={handleSelectInspectionRun}
+                    overlays={overlays}
+                    overlaysLoading={overlaysLoading}
+                    focusedOverlayId={overlayIdFromUrlRaw ?? null}
+                    onFocusOverlay={handleFocusOverlay}
+                  />
+                </div>
+              </details>
             ) : null}
           </div>
         </CardContent>
       </Card>
+
+      {/* Object Statistics */}
+      {objectStats && Object.keys(objectStats).length > 0 && (
+        <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-6 gap-4">
+          {Object.entries(objectStats).slice(0, 6).map(([type, stats]) => (
+            <Card key={type}>
+              <CardContent className="p-4">
+                <p className="text-sm font-medium text-muted-foreground capitalize">{type}s</p>
+                <p className="text-2xl font-bold">{stats.total}</p>
+                <div className="flex items-center gap-1 mt-2">
+                  {Object.entries(stats.byStatus).slice(0, 3).map(([status, count]) => (
+                    <Tooltip key={status}>
+                      <TooltipTrigger asChild>
+                        <div 
+                          className={`h-1.5 rounded-full ${statusConfig[status as ObjectStatus]?.color || 'bg-foreground/30'}`}
+                          style={{ width: `${(count / stats.total) * 100}%`, minWidth: '4px' }}
+                        />
+                      </TooltipTrigger>
+                      <TooltipContent>
+                        <p className="text-xs">{statusConfig[status as ObjectStatus]?.label}: {count}</p>
+                      </TooltipContent>
+                    </Tooltip>
+                  ))}
+                </div>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
+
+      {selectedProjectId ? (
+        <ProcoreWritebackPanel
+          projectId={selectedProjectId}
+          procoreUserId={procoreUserId ?? null}
+          projectName={activeProjectName}
+          masterDrawingId={selectedMasterDrawingId}
+        />
+      ) : null}
 
       {/* Filters */}
       <Card>

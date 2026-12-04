@@ -2,20 +2,28 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 
 import DrawingOverlayLayer from "@/components/drawing-workspace/drawing_overlay_layer";
 import { DrawingRegionLayer } from "@/components/drawing-workspace/drawing_region_layer";
+import { InspectionHighlightToolbar } from "@/components/drawing-workspace/inspection_highlight_toolbar";
 import { RegionHoverTooltip } from "@/components/drawing-workspace/region_hover_tooltip";
+import { TouchHighlightLayer, type HighlightStroke } from "@/components/drawing-workspace/touch_highlight_layer";
 import { InspectionTypeFilter } from "@/components/InspectionTypeFilter";
 import { MarkupLayer } from "@/components/MarkupLayer";
 import PanZoomContainer from "@/components/drawing-workspace/pan_zoom_container";
 import WorkspaceEmptyState from "@/components/drawing-workspace/workspace_empty_state";
 import { useDrawingMarkups } from "@/hooks/useDrawingMarkups";
+import { toast } from "@/hooks/use-toast";
 import { useDrawingOverlays } from "@/hooks/use-inspection-runs";
 import { useResizeObserver } from "@/hooks/use_resize_observer";
 import { toOverlayRegions } from "@/lib/drawing-overlays/inspection_overlay";
 import type { RenderableRegion } from "@/lib/drawing-regions/region_display";
 import type { RegionInspectionSummaryEntry } from "@/lib/drawing-regions/types";
+import {
+  HIGHLIGHT_COLORS,
+  INSPECTED_LABEL,
+  INSPECTED_STATUS,
+} from "@/lib/inspection_highlight";
 import { VocabCategory, VOCABULARY } from "@shared/inspection_vocabulary";
 import type { DrawingOverlay } from "@shared/schema";
-import type { MarkupTool } from "@/types/drawing_markup";
+import type { MarkupTool, Pt } from "@/types/drawing_markup";
 import type { DrawingWorkspaceDrawing } from "@/types/drawing_workspace";
 
 import { apiUrl } from "@/lib/api/base_url";
@@ -70,6 +78,11 @@ type Props = {
   canvasTool?: "select" | "pan" | "zoom";
   /** Increment to fit the master sheet in the viewport. */
   fitToken?: number;
+  /**
+   * Field inspection on a touch screen: the user paints the sheet with a finger
+   * and saves the stroke as an inspected area. Automatic match overlays stay off.
+   */
+  touchInspection?: boolean;
 };
 
 export default function DrawingViewer({
@@ -88,6 +101,7 @@ export default function DrawingViewer({
   userName,
   canvasTool = "select",
   fitToken = 0,
+  touchInspection = false,
 }: Props) {
   const layoutRef = useRef<HTMLDivElement | null>(null);
   const layoutSize = useResizeObserver(layoutRef);
@@ -111,6 +125,11 @@ export default function DrawingViewer({
     { userName },
   );
   const [tool, setTool] = useState<MarkupTool>("select");
+  const [highlightArmed, setHighlightArmed] = useState(false);
+  const [highlightColor, setHighlightColor] = useState<string>(HIGHLIGHT_COLORS[0].value);
+  const [draftStrokes, setDraftStrokes] = useState<HighlightStroke[]>([]);
+  const [savingHighlight, setSavingHighlight] = useState(false);
+  const draftSeq = useRef(0);
   const [inspectionType, setInspectionType] = useState(INSPECTION_TYPES[0] ?? "");
   const [markupStatus, setMarkupStatus] = useState("Open");
   const [selectedTypes, setSelectedTypes] = useState<Set<string> | null>(null);
@@ -127,6 +146,62 @@ export default function DrawingViewer({
       setSelectedId(null);
     }
   }, [markups, selectedId]);
+
+  const inspectedMarks = useMemo(
+    () =>
+      markups.filter(
+        (markup) => markup.kind === "polyline" && markup.label === INSPECTED_LABEL,
+      ),
+    [markups],
+  );
+  const sheetMarkups = touchInspection
+    ? markups.filter((markup) => markup.label !== INSPECTED_LABEL)
+    : markups;
+  const savedHighlights: HighlightStroke[] = inspectedMarks.map((markup) => ({
+    id: String(markup.id),
+    color: markup.color ?? highlightColor,
+    points: markup.points,
+  }));
+
+  const addHighlightStroke = useCallback((points: Pt[]) => {
+    draftSeq.current += 1;
+    setDraftStrokes((current) => [
+      ...current,
+      { id: `draft-${draftSeq.current}`, color: highlightColor, points },
+    ]);
+  }, [highlightColor]);
+
+  const saveHighlights = useCallback(async () => {
+    if (draftStrokes.length === 0 || savingHighlight) return;
+    setSavingHighlight(true);
+    let saved = 0;
+    try {
+      for (const stroke of draftStrokes) {
+        const made = await create({
+          page,
+          kind: "polyline",
+          points: stroke.points,
+          label: INSPECTED_LABEL,
+          status: INSPECTED_STATUS,
+          color: stroke.color,
+        });
+        if (!made) break;
+        saved += 1;
+      }
+      if (saved > 0) {
+        setDraftStrokes((current) => current.slice(saved));
+      }
+      if (saved === draftStrokes.length) {
+        setHighlightArmed(false);
+        toast({
+          title: "Area inspected",
+          description: "The highlight is saved on the master drawing.",
+        });
+      }
+    } finally {
+      setSavingHighlight(false);
+    }
+  }, [create, draftStrokes, page, savingHighlight]);
 
   const resolvedProjectId = projectIdProp ?? drawing?.projectId ?? null;
   const projectIdStr =
@@ -274,6 +349,28 @@ export default function DrawingViewer({
 
   return (
     <div className="flex min-h-[70vh] w-full flex-1 flex-col overflow-hidden rounded-xl border bg-white">
+      {touchInspection && !legacyPdfEmbed ? (
+        <InspectionHighlightToolbar
+          armed={highlightArmed}
+          color={highlightColor}
+          unsavedCount={draftStrokes.length}
+          saving={savingHighlight}
+          onToggleArmed={() => setHighlightArmed((armed) => !armed)}
+          onColor={(next) => {
+            setHighlightColor(next);
+            setHighlightArmed(true);
+          }}
+          onUndo={() => setDraftStrokes((current) => current.slice(0, -1))}
+          onSave={() => {
+            void saveHighlights();
+          }}
+        />
+      ) : null}
+      {touchInspection && markupError ? (
+        <p role="alert" className="border-b bg-red-50 px-4 py-2 text-sm text-red-800">
+          {markupError}
+        </p>
+      ) : null}
       <div className="shrink-0 border-b px-5 py-4">
         <div className="flex items-start justify-between gap-4">
           <div>
@@ -284,9 +381,11 @@ export default function DrawingViewer({
           <div className="text-right text-xs text-slate-500">
             <div>Source: {drawing.source || "unspecified"}</div>
             <div>
-              {overlaysLoading
-                ? "Loading overlays…"
-                : `${regions.length} overlay region(s)`}
+              {touchInspection
+                ? `${inspectedMarks.length} inspected ${inspectedMarks.length === 1 ? "area" : "areas"}`
+                : overlaysLoading
+                  ? "Loading overlays…"
+                  : `${regions.length} overlay region(s)`}
             </div>
           </div>
         </div>
@@ -300,7 +399,9 @@ export default function DrawingViewer({
             className={
               fullScreen
                 ? "relative inline-block max-w-none"
-                : "relative inline-block w-full max-w-[1200px]"
+                : touchInspection
+                  ? "relative block w-full"
+                  : "relative inline-block w-full max-w-[1200px]"
             }
             data-testid="drawing-viewer-stage"
           >
@@ -331,7 +432,9 @@ export default function DrawingViewer({
                     className={
                       fullScreen
                         ? "relative z-0 block h-[100dvh] w-auto max-h-none max-w-none select-none"
-                        : "relative z-0 block max-h-[80vh] max-w-[1200px] select-none rounded"
+                        : touchInspection
+                          ? "relative z-0 block h-auto w-auto max-h-[85vh] max-w-full select-none"
+                          : "relative z-0 block max-h-[80vh] max-w-[1200px] select-none rounded"
                     }
                     onLoad={onMasterLoad}
                     onError={() => {
@@ -347,8 +450,8 @@ export default function DrawingViewer({
                     onPointerUp={claimDrawPointer}
                   >
                     <MarkupLayer
-                      markups={markups}
-                      tool={tool}
+                      markups={sheetMarkups}
+                      tool={touchInspection ? "select" : tool}
                       visibleTypes={visibleTypes}
                       selectedId={selectedId}
                       onSelect={setSelectedId}
@@ -382,7 +485,17 @@ export default function DrawingViewer({
                   anchorPosition={cursorPosition}
                 />
 
-                {canRenderOverlay && visibleRegions.length > 0 ? (
+                {touchInspection ? (
+                  <TouchHighlightLayer
+                    armed={highlightArmed && !savingHighlight}
+                    color={highlightColor}
+                    saved={savedHighlights}
+                    drafts={draftStrokes}
+                    onStroke={addHighlightStroke}
+                  />
+                ) : null}
+
+                {canRenderOverlay && !touchInspection && visibleRegions.length > 0 ? (
                   <DrawingOverlayLayer
                     regions={visibleRegions}
                     viewerSize={{
@@ -399,7 +512,7 @@ export default function DrawingViewer({
           </div>
         </PanZoomContainer>
         </div>
-        {!legacyPdfEmbed ? (
+        {!legacyPdfEmbed && !touchInspection ? (
           <aside
             aria-label="Markups"
             className="flex w-[280px] shrink-0 flex-col gap-3 overflow-y-auto border-l border-slate-200 p-3"

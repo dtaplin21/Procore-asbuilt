@@ -8,7 +8,9 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { ThemeProvider } from "@/components/theme-provider";
 import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/app-sidebar";
+import { TouchTabBar } from "@/components/mobile/touch_tab_bar";
 import { ActiveProjectProvider } from "@/contexts/active_project_context";
+import { useTouchLayout } from "@/hooks/use_touch_layout";
 import Dashboard from "@/pages/dashboard";
 import Inspections from "@/pages/inspections";
 import Objects from "@/pages/objects";
@@ -227,6 +229,7 @@ function App() {
     "--sidebar-width": "16rem",
     "--sidebar-width-icon": "3rem",
   };
+  const touchLayout = useTouchLayout();
 
   return (
     <ThemeProvider>
@@ -235,16 +238,28 @@ function App() {
           <ActiveProjectProvider>
             <TooltipProvider>
               <SidebarProvider style={sidebarStyle as React.CSSProperties}>
-                <div className="flex h-screen w-full">
-                  <AppSidebar 
-                    procoreConnection={procoreConnection} 
-                    onProcoreSync={handleProcoreSync}
-                  />
+                <div className="flex h-dvh w-full" data-touch-layout={touchLayout ? "true" : "false"}>
+                  {touchLayout ? null : (
+                    <AppSidebar 
+                      procoreConnection={procoreConnection} 
+                      onProcoreSync={handleProcoreSync}
+                    />
+                  )}
                   <div className="flex flex-col flex-1 min-w-0">
-                    <header className="flex items-center justify-between gap-4 px-4 h-14 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 sticky top-0 z-50">
-                      <SidebarTrigger data-testid="button-sidebar-toggle" />
+                    <header
+                      className="sticky top-0 z-50 flex h-14 items-center justify-between gap-4 border-b bg-background/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/60"
+                      style={touchLayout ? { paddingTop: "env(safe-area-inset-top)", height: "calc(3.5rem + env(safe-area-inset-top))" } : undefined}
+                    >
+                      {touchLayout ? (
+                        <span className="text-base font-semibold">QC/QA</span>
+                      ) : (
+                        <SidebarTrigger data-testid="button-sidebar-toggle" />
+                      )}
                     </header>
-                    <main className="flex-1 overflow-auto bg-muted/30">
+                    <main
+                      className="flex-1 overflow-auto bg-muted/30"
+                      style={touchLayout ? { paddingBottom: "calc(4.5rem + env(safe-area-inset-bottom))" } : undefined}
+                    >
                       <Router 
                         procoreConnection={procoreConnection}
                         onProcoreSync={handleProcoreSync}
@@ -256,6 +271,7 @@ function App() {
                         onInvalidateCompanyScopedData={invalidateCompanyScopedData}
                       />
                     </main>
+                    {touchLayout ? <TouchTabBar /> : null}
                   </div>
                 </div>
               </SidebarProvider>

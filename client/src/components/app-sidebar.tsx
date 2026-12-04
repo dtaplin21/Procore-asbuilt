@@ -146,7 +146,7 @@ export function AppSidebar({ procoreConnection, onProcoreSync }: AppSidebarProps
                 >
                   <Link href={objectsNav.href} data-testid="nav-objects">
                     <Layers className="w-4 h-4" />
-                    <span>Objects</span>
+                    <span>Master Drawing</span>
                   </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>

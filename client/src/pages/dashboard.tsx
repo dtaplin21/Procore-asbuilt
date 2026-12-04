@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation } from "wouter";
-import type { DrawingResponse } from "@shared/schema";
+import type { DrawingResponse, ProjectListResponse, ProjectResponse } from "@shared/schema";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -18,7 +18,6 @@ import type {
   DashboardStats,
   ProcoreConnection,
   DashboardSummary,
-  ProjectListResponse,
   JobListResponse,
 } from "@shared/schema";
 import JobQueueList from "@/components/JobQueueList";
@@ -26,6 +25,7 @@ import { buildWorkspaceUrl } from "@/lib/workspace-links";
 import { replaceDashboardProjectIdInUrl } from "@/lib/active_project";
 import { useActiveProject } from "@/contexts/active_project_context";
 import { fetchProjectDashboardSummary } from "@/lib/api/projects";
+import { AddProjectDialog } from "@/components/projects/AddProjectDialog";
 import { formatInspectionCoverageKpi } from "@/lib/dashboard/inspection-coverage-kpi";
 import { resolveFetchUrl } from "@/lib/api/http";
 import { UploadDrawingModal } from "@/components/drawing-workspace/UploadDrawingModal";
@@ -54,6 +54,7 @@ interface DashboardProps {
 export default function Dashboard({ procoreConnection, procoreUserId, onProcoreSync }: DashboardProps) {
   const [, setLocation] = useLocation();
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
+  const [addProjectOpen, setAddProjectOpen] = useState(false);
   const queryClient = useQueryClient();
   const { projectId, projectName: selectedProjectName, setActiveProjectId } =
     useActiveProject();
@@ -106,13 +107,38 @@ export default function Dashboard({ procoreConnection, procoreUserId, onProcoreS
 
   useEffect(() => {
     if (projectsLoading) return;
-    if (!projects || projects.length === 0) return;
-    if (projectId != null) return;
+    if (!projects || projects.length === 0) {
+      if (projectId != null) {
+        setActiveProjectId(null);
+        replaceDashboardProjectIdInUrl(null);
+      }
+      return;
+    }
+    const stillExists = projectId != null && projects.some((project) => project.id === projectId);
+    if (stillExists) return;
 
     const firstId = projects[0].id;
     setActiveProjectId(firstId);
     replaceDashboardProjectIdInUrl(String(firstId));
   }, [projectsLoading, projects, projectId, setActiveProjectId]);
+
+  function handleProjectCreated(project: ProjectResponse) {
+    queryClient.setQueryData<ProjectListResponse>(["/api/projects"], (current) => {
+      const items = current?.items ?? [];
+      const nextItems = items.some((item) => item.id === project.id)
+        ? items
+        : [...items, project].sort((a, b) => a.name.localeCompare(b.name));
+      return {
+        items: nextItems,
+        total: Math.max(current?.total ?? 0, nextItems.length),
+        limit: current?.limit ?? 50,
+        offset: current?.offset ?? 0,
+      };
+    });
+    setActiveProjectId(project.id);
+    replaceDashboardProjectIdInUrl(String(project.id));
+    void queryClient.invalidateQueries({ queryKey: ["/api/projects"] });
+  }
 
   function handleProjectSelect(nextProjectIdStr: string) {
     const nextProjectId =
@@ -124,6 +150,14 @@ export default function Dashboard({ procoreConnection, procoreUserId, onProcoreS
   }
 
   const summary = projectSummary;
+
+  const projectIsEmpty =
+    !!selectedProjectId &&
+    !projectSummaryLoading &&
+    projectSummary != null &&
+    (projectSummary.kpis?.drawings_count ?? 0) === 0 &&
+    (projectSummary.kpis?.evidence_count ?? 0) === 0 &&
+    (projectSummary.kpis?.inspections_count ?? 0) === 0;
 
   const inspectionCoverageKpi = useMemo(
     () => formatInspectionCoverageKpi(projectSummary?.kpis?.inspectionCoverage),
@@ -168,8 +202,22 @@ export default function Dashboard({ procoreConnection, procoreUserId, onProcoreS
                   </Link>
                 </p>
               ) : null}
+              {projectIsEmpty ? (
+                <p data-testid="dashboard-empty-project">
+                  This project is empty until you import a master drawing and{" "}
+                  <Link href="/inspections" className="text-primary hover:underline">
+                    inspection documents
+                  </Link>
+                  .
+                </p>
+              ) : null}
             </div>
           )}
+          {!projectsLoading && projects.length === 0 ? (
+            <p className="text-sm text-muted-foreground mt-1" data-testid="dashboard-no-projects">
+              Add a project to get started. It stays empty until you import a master drawing and inspection documents.
+            </p>
+          ) : null}
         </div>
         <div className="flex flex-wrap items-end gap-3">
           <div className="flex flex-col">
@@ -194,6 +242,16 @@ export default function Dashboard({ procoreConnection, procoreUserId, onProcoreS
               )}
             </select>
           </div>
+
+          <Button
+            type="button"
+            variant="outline"
+            className="h-9 px-5"
+            onClick={() => setAddProjectOpen(true)}
+            data-testid="dashboard-add-project"
+          >
+            Add project
+          </Button>
 
           {selectedProjectId ? (
             <Button
@@ -270,7 +328,7 @@ export default function Dashboard({ procoreConnection, procoreUserId, onProcoreS
         <h2 className="text-xl font-semibold mb-4">Active Jobs</h2>
 
         {!selectedProjectId ? (
-          <div>Select a project to view active jobs.</div>
+          <div>Add a project to view active jobs.</div>
         ) : (
           <JobQueueList
             jobs={projectJobs?.jobs ?? []}
@@ -299,6 +357,12 @@ export default function Dashboard({ procoreConnection, procoreUserId, onProcoreS
           </CardContent>
         </Card>
       )}
+
+      <AddProjectDialog
+        open={addProjectOpen}
+        onOpenChange={setAddProjectOpen}
+        onCreated={handleProjectCreated}
+      />
 
       {selectedProjectId && Number.isFinite(Number(selectedProjectId)) ? (
         <UploadDrawingModal

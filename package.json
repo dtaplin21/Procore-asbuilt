@@ -10,6 +10,9 @@
     "dev": "concurrently -k -n backend,frontend,worker -c magenta,cyan,green \"npm run dev:backend\" \"npm run dev:frontend\" \"npm run worker\"",
     "dev:backend": "cd backend && ./venv/bin/uvicorn main:app --reload --host 0.0.0.0 --port 2000",
     "dev:frontend": "vite",
+    "ios:sync": "npm run build && npx cap sync ios",
+    "ios:open": "npx cap open ios",
+    "ios:dev": "CAPACITOR_SERVER_URL=http://127.0.0.1:5173 npx cap sync ios && npx cap open ios",
     "build": "vite build",
     "build:backend": "echo 'Backend is Python - no build step needed'",
     "start": "vite preview",
@@ -30,6 +33,10 @@
     "sbom:backend": "cd backend && ./venv/bin/cyclonedx-py requirements requirements.txt -o ../legal/sbom/backend-cyclonedx.json"
   },
   "dependencies": {
+    "@capacitor/cli": "^9.0.0",
+    "@capacitor/core": "^9.0.0",
+    "@capacitor/ios": "^9.0.0",
+    "@capacitor/status-bar": "^9.0.2",
     "@hookform/resolvers": "^3.10.0",
     "@jridgewell/trace-mapping": "^0.3.25",
     "@procore/procore-iframe-helpers": "^0.2.3",

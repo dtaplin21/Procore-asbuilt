@@ -226,6 +226,10 @@ function installDefaultFetchMock(
       return jsonResponse({ items: [], total: 0, limit: 50, offset: 0 });
     }
 
+    if (url.includes("/markups")) {
+      return jsonResponse([]);
+    }
+
     throw new Error(`Unexpected fetch: ${url}`);
   });
 }
@@ -291,7 +295,8 @@ describe("ObjectsPage", () => {
     );
 
     await waitForDrawingCanvasReady();
-    expect(screen.getByTestId("overlay-rect-0")).toBeInTheDocument();
+    expect(screen.getByTestId("inspection-highlight-toolbar")).toBeInTheDocument();
+    expect(screen.queryByTestId("overlay-rect-0")).not.toBeInTheDocument();
   });
 
   it("falls back to the latest-run overlay fetch when no run param is present", async () => {
@@ -347,6 +352,9 @@ describe("ObjectsPage", () => {
       if (url.includes("/evidence")) {
         return jsonResponse({ items: [], total: 0, limit: 50, offset: 0 });
       }
+      if (url.includes("/markups")) {
+        return jsonResponse([]);
+      }
       throw new Error(`Unexpected fetch: ${url}`);
     });
 
@@ -354,7 +362,8 @@ describe("ObjectsPage", () => {
 
     await waitFor(() => expect(latestRunFetchCount).toBeGreaterThan(0));
     await waitForDrawingCanvasReady();
-    expect(screen.getByTestId("overlay-rect-0")).toBeInTheDocument();
+    expect(screen.getByTestId("inspection-highlight-toolbar")).toBeInTheDocument();
+    expect(screen.queryByTestId("overlay-rect-0")).not.toBeInTheDocument();
   });
 
   it("shows a no-findings message when overlays come back empty", async () => {
@@ -363,7 +372,8 @@ describe("ObjectsPage", () => {
     renderObjects(`/objects?projectId=${PROJECT_ID}&drawingId=${DRAWING_ID}`);
 
     await waitForDrawingCanvasReady();
-    expect(screen.getByText(/No inspection findings yet/i)).toBeInTheDocument();
+    expect(screen.getByTestId("touch-inspection-hint")).toBeInTheDocument();
+    expect(screen.getByTestId("highlight-save-button")).toBeInTheDocument();
   });
 
   it("shows an error state if the master drawing fails to load", async () => {

@@ -1,5 +1,11 @@
 node_modules
 dist
+
+# Capacitor iOS build output. The Xcode project itself stays in the repo.
+ios/App/Pods/
+ios/App/build/
+ios/DerivedData/
+ios/App/App/public/
 .DS_Store
 server/public
 vite.config.ts.*

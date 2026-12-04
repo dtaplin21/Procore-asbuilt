@@ -26,6 +26,33 @@ def _minimal_pdf_bytes() -> bytes:
     return out
 
 
+def test_create_project_starts_empty(client: TestClient, db_session) -> None:
+    response = client.post("/api/projects", json={"name": "  Site A  "})
+    assert response.status_code == 201
+    body = response.json()
+    assert body["name"] == "Site A"
+    assert body["status"] == "active"
+    project_id = body["id"]
+    try:
+        summary = client.get(f"/api/projects/{project_id}/dashboard/summary")
+        assert summary.status_code == 200
+        kpis = summary.json()["kpis"]
+        assert kpis["drawings_count"] == 0
+        assert kpis["evidence_count"] == 0
+        assert kpis["inspections_count"] == 0
+        listed = client.get("/api/projects")
+        assert any(item["id"] == project_id for item in listed.json()["items"])
+    finally:
+        db_session.query(Project).filter(Project.id == project_id).delete()
+        db_session.commit()
+
+
+def test_create_project_rejects_blank_name(client: TestClient) -> None:
+    response = client.post("/api/projects", json={"name": "   "})
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Project name is required"
+
+
 def test_dashboard_summary_returns_404_when_missing(client: TestClient) -> None:
     # use a project id that is extremely unlikely to exist
     response = client.get("/api/projects/999999/dashboard/summary")

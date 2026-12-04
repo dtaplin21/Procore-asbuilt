@@ -9,6 +9,7 @@ so routes can continue to import it while the new data model is designed.
 from __future__ import annotations
 
 import logging
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from datetime import datetime, timezone
@@ -22,6 +23,9 @@ from sqlalchemy.orm import Session, joinedload
 # ---------------------------------------------------------------------------
 
 UPLOAD_ROOT = Path(__file__).parent.parent / "uploads"
+
+# Projects created from the dashboard before any Procore sync.
+LOCAL_COMPANY_PROCORE_ID = "local"
 
 
 def ensure_parent_dir(path: Path) -> None:
@@ -61,6 +65,7 @@ def open_storage_path(storage_key: str) -> Path:
 from typing import Any, Dict, List, Literal, Optional, Sequence, Set, cast
 
 from models.models import (
+    Company,
     Project,
     Finding,
     JobQueue,
@@ -126,6 +131,37 @@ class StorageService:
 
     def get_project(self, project_id: int) -> Optional[Project]:
         return self.db.query(Project).filter(Project.id == project_id).first()
+
+    def ensure_local_company(self) -> Company:
+        """Company used for projects created in the app before a Procore import."""
+        company = (
+            self.db.query(Company)
+            .filter(Company.procore_company_id == LOCAL_COMPANY_PROCORE_ID)
+            .one_or_none()
+        )
+        if company is not None:
+            return company
+        company = Company(name="Local", procore_company_id=LOCAL_COMPANY_PROCORE_ID)
+        self.db.add(company)
+        self.db.flush()
+        return company
+
+    def create_local_project(self, name: str) -> Project:
+        """Create a project with no drawings, evidence, or inspection runs."""
+        cleaned = name.strip()
+        if not cleaned:
+            raise ValueError("Project name is required")
+        company = self.ensure_local_company()
+        project = Project(
+            company_id=cast(int, company.id),
+            name=cleaned,
+            procore_project_id=f"local-{uuid.uuid4().hex}",
+            status="active",
+        )
+        self.db.add(project)
+        self.db.commit()
+        self.db.refresh(project)
+        return project
 
     def get_project_master_drawing(self, project_id: int) -> Optional[Drawing]:
         """

@@ -40,6 +40,8 @@ export type DrawingComparisonWorkspaceProps = {
   onRegionClick?: (region: RenderableRegion) => void;
   canvasTool?: "select" | "pan" | "zoom";
   fitToken?: number;
+  /** Finger highlighting on the master sheet. Skips match-overlay chrome. */
+  touchInspection?: boolean;
 };
 
 export function DrawingComparisonWorkspace({
@@ -56,6 +58,7 @@ export function DrawingComparisonWorkspace({
   onRegionClick,
   canvasTool = "select",
   fitToken = 0,
+  touchInspection = false,
 }: DrawingComparisonWorkspaceProps) {
   const [showChangesOnly, setShowChangesOnly] = useState(false);
   const [showInspectionStatuses, setShowInspectionStatuses] = useState(true);
@@ -100,6 +103,7 @@ export function DrawingComparisonWorkspace({
       className="flex h-full min-h-0 flex-col gap-3"
       data-testid="drawing-comparison-workspace"
     >
+      {touchInspection ? null : (
       <div className="flex flex-col gap-3 rounded-lg border border-border bg-card px-4 py-3 shadow-sm">
         {overlaysControlled ? (
           <div
@@ -165,6 +169,7 @@ export function DrawingComparisonWorkspace({
           </span>
         </div>
       </div>
+      )}
 
       <div className="min-h-0 flex-1">
         <DrawingViewer
@@ -183,6 +188,7 @@ export function DrawingComparisonWorkspace({
           onRegionClick={onRegionClick}
           canvasTool={canvasTool}
           fitToken={fitToken}
+          touchInspection={touchInspection}
         />
       </div>
     </div>

@@ -15,7 +15,7 @@ test.describe('Navigation Flow', () => {
     // Navigate to Objects
     await page.getByTestId('nav-objects').click();
     await expect(page).toHaveURL('/objects');
-    await expect(page.getByTestId('text-page-title')).toHaveText('Objects');
+    await expect(page.getByTestId('text-page-title')).toHaveText('Master Drawing');
     
     // Navigate to Settings
     await page.getByTestId('nav-settings').click();
