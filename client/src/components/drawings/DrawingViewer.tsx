@@ -135,28 +135,29 @@ export default function DrawingViewer({
   const [selectedTypes, setSelectedTypes] = useState<Set<string> | null>(null);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const allTypes = useMemo(
-    () => new Set(summary.map((row) => row.inspection_type ?? "")),
+    () => new Set((Array.isArray(summary) ? summary : []).map((row) => row.inspection_type ?? "")),
     [summary],
   );
   const visibleTypes = selectedTypes ?? allTypes;
-  const selectedMarkup = markups.find((markup) => markup.id === selectedId) ?? null;
+  const safeMarkups = Array.isArray(markups) ? markups : [];
+  const selectedMarkup = safeMarkups.find((markup) => markup.id === selectedId) ?? null;
 
   useEffect(() => {
-    if (selectedId != null && !markups.some((markup) => markup.id === selectedId)) {
+    if (selectedId != null && !safeMarkups.some((markup) => markup.id === selectedId)) {
       setSelectedId(null);
     }
-  }, [markups, selectedId]);
+  }, [safeMarkups, selectedId]);
 
   const inspectedMarks = useMemo(
     () =>
-      markups.filter(
+      safeMarkups.filter(
         (markup) => markup.kind === "polyline" && markup.label === INSPECTED_LABEL,
       ),
-    [markups],
+    [safeMarkups],
   );
   const sheetMarkups = touchInspection
-    ? markups.filter((markup) => markup.label !== INSPECTED_LABEL)
-    : markups;
+    ? safeMarkups.filter((markup) => markup.label !== INSPECTED_LABEL)
+    : safeMarkups;
   const savedHighlights: HighlightStroke[] = inspectedMarks.map((markup) => ({
     id: String(markup.id),
     color: markup.color ?? highlightColor,
@@ -221,7 +222,8 @@ export default function DrawingViewer({
       enabled: !overlaysControlled,
     });
 
-  const overlays = overlaysControlled ? overlaysProp : fetchedOverlays;
+  const overlaysRaw = overlaysControlled ? overlaysProp : fetchedOverlays;
+  const overlays = Array.isArray(overlaysRaw) ? overlaysRaw : [];
   const overlaysLoading = overlaysControlled
     ? (overlaysLoadingProp ?? false)
     : fetchedOverlaysLoading;
@@ -229,8 +231,9 @@ export default function DrawingViewer({
   const regions = useMemo(() => toOverlayRegions(overlays), [overlays]);
 
   const visibleRegions = useMemo(() => {
+    const summaryRows = Array.isArray(regionSummary) ? regionSummary : [];
     const inspectedRegionIds = new Set(
-      regionSummary.filter((entry) => entry.state === "inspected").map((entry) => entry.regionId),
+      summaryRows.filter((entry) => entry.state === "inspected").map((entry) => entry.regionId),
     );
     return regions.filter(
       (region) =>

@@ -67,7 +67,7 @@ export function DrawingComparisonWorkspace({
   );
 
   const overlaysControlled = overlaysProp !== undefined;
-  const sourceOverlays = overlaysProp ?? [];
+  const sourceOverlays = Array.isArray(overlaysProp) ? overlaysProp : [];
 
   const visibleOverlays = useMemo(() => {
     if (!overlaysControlled) {

@@ -124,7 +124,8 @@ export default function InspectionRunsPanel({
       enabled: !overlaysControlled,
     });
 
-  const overlays = overlaysControlled ? overlaysProp : fetchedOverlays;
+  const overlaysRaw = overlaysControlled ? overlaysProp : fetchedOverlays;
+  const overlays = Array.isArray(overlaysRaw) ? overlaysRaw : [];
   const overlaysLoading = overlaysControlled
     ? (overlaysLoadingProp ?? false)
     : fetchedOverlaysLoading;

@@ -1,3 +1,4 @@
+import { apiUrl } from "@/lib/api/base_url";
 import type { DrawingMarkup, MarkupSummaryRow, NewMarkup, Pt } from "../types/drawing_markup";
 
 export interface ApiOptions {
@@ -13,22 +14,42 @@ export class MarkupApiError extends Error {
   }
 }
 
+function resolveMarkupUrl(opts: ApiOptions, path: string): string {
+  if (opts.baseUrl != null && opts.baseUrl !== "") {
+    return `${opts.baseUrl.replace(/\/+$/, "")}${path}`;
+  }
+  // Production SPA (Vercel) must hit the API host via VITE_API_BASE_URL — same as requestJson.
+  return apiUrl(path);
+}
+
 async function call<T>(opts: ApiOptions, path: string, init: RequestInit = {}): Promise<T> {
   const f = opts.fetchImpl ?? fetch;
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (opts.userName) headers["X-Procore-User"] = opts.userName;
-  const res = await f(`${opts.baseUrl ?? ""}${path}`, { ...init, headers: { ...headers, ...(init.headers as Record<string, string>) } });
+  const res = await f(resolveMarkupUrl(opts, path), {
+    ...init,
+    credentials: init.credentials ?? "include",
+    headers: { ...headers, ...(init.headers as Record<string, string>) },
+  });
   if (res.status === 204) return undefined as T;
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new MarkupApiError(res.status, typeof body?.detail === "string" ? body.detail : `HTTP ${res.status}`);
   return body as T;
 }
 
+async function callArray<T>(opts: ApiOptions, path: string, init?: RequestInit): Promise<T[]> {
+  const body = await call<unknown>(opts, path, init);
+  if (!Array.isArray(body)) {
+    throw new MarkupApiError(200, "Expected a JSON array from markup API");
+  }
+  return body as T[];
+}
+
 export const listMarkups = (o: ApiOptions, drawingId: number, page?: number) =>
-  call<DrawingMarkup[]>(o, `/api/drawings/${drawingId}/markups${page ? `?page=${page}` : ""}`);
+  callArray<DrawingMarkup>(o, `/api/drawings/${drawingId}/markups${page ? `?page=${page}` : ""}`);
 
 export const markupSummary = (o: ApiOptions, drawingId: number, page?: number) =>
-  call<MarkupSummaryRow[]>(o, `/api/drawings/${drawingId}/markups/summary${page ? `?page=${page}` : ""}`);
+  callArray<MarkupSummaryRow>(o, `/api/drawings/${drawingId}/markups/summary${page ? `?page=${page}` : ""}`);
 
 export const createMarkup = (o: ApiOptions, drawingId: number, body: NewMarkup) =>
   call<DrawingMarkup>(o, `/api/drawings/${drawingId}/markups`, {

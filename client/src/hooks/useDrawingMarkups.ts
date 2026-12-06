@@ -18,8 +18,8 @@ export function useDrawingMarkups(drawingId: number | null, page: number, opts: 
         api.listMarkups(optsRef.current, drawingId, page),
         api.markupSummary(optsRef.current, drawingId, page),
       ]);
-      setMarkups(rows);
-      setSummary(sums);
+      setMarkups(Array.isArray(rows) ? rows : []);
+      setSummary(Array.isArray(sums) ? sums : []);
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
