@@ -1,4 +1,8 @@
-"""Contract-drawing markups. Coordinates are display-frame fractions in [0, 1], y = 0 at the top."""
+"""Contract-drawing markups. Coordinates are display-frame fractions in [0, 1], y = 0 at the top.
+
+Online desk CRUD (mutable). Offline field sync uses append-only ``inspection_markup_events``
+instead — see ``models.offline_sync`` and Notes/architectural-impact/offline-field-sync-decisions.md.
+"""
 
 from __future__ import annotations
 
