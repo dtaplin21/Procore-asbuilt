@@ -450,10 +450,14 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _require_gcs_uploads_bucket(self) -> "Settings":
-        if self.storage_backend == "gcs" and not self.gcs_uploads_bucket:
-            raise ValueError(
-                "STORAGE_BACKEND=gcs requires GCS_UPLOADS_BUCKET to be set (bucket name only, no gs://)."
-            )
+        if self.storage_backend == "gcs":
+            if not self.gcs_uploads_bucket and self.document_ai_gcs_input_bucket:
+                object.__setattr__(self, "gcs_uploads_bucket", self.document_ai_gcs_input_bucket)
+            if not self.gcs_uploads_bucket:
+                raise ValueError(
+                    "STORAGE_BACKEND=gcs requires GCS_UPLOADS_BUCKET (or DOCUMENT_AI_GCS_INPUT_BUCKET) "
+                    "to be set (bucket name only, no gs://)."
+                )
         return self
 
     @model_validator(mode="after")

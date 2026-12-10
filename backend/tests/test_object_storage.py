@@ -48,7 +48,20 @@ class _FakeBucket:
 
 def test_config_requires_bucket_when_gcs() -> None:
     with pytest.raises(ValidationError, match="GCS_UPLOADS_BUCKET"):
-        Settings(storage_backend="gcs", gcs_uploads_bucket=None)
+        Settings(
+            storage_backend="gcs",
+            gcs_uploads_bucket=None,
+            document_ai_gcs_input_bucket=None,
+        )
+
+
+def test_config_falls_back_to_document_ai_input_bucket() -> None:
+    cfg = Settings(
+        storage_backend="gcs",
+        gcs_uploads_bucket=None,
+        document_ai_gcs_input_bucket="qc-procore-integrator-document-ai-input",
+    )
+    assert cfg.gcs_uploads_bucket == "qc-procore-integrator-document-ai-input"
 
 
 def test_gcs_upload_download_size_and_delete(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
