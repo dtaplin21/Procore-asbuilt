@@ -13,6 +13,7 @@ import {
   AlertTriangle,
   Loader2,
   RefreshCw,
+  Trash2,
 } from "lucide-react";
 import { Link } from "wouter";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -33,6 +34,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import DrawingComparisonWorkspace from "@/components/drawings/DrawingComparisonWorkspace";
+import { DeleteDrawingDialog } from "@/components/drawings/DeleteDrawingDialog";
 import InspectionRunsPanel from "@/components/drawing-workspace/inspection_runs_panel";
 import { RegionEditor } from "@/components/drawing-workspace/region_editor";
 import { ProcoreWritebackPanel } from "@/components/ProcoreWritebackPanel";
@@ -172,6 +174,7 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
 
   const queryClient = useQueryClient();
   const [reindexPending, setReindexPending] = useState(false);
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const drawingIndexQuery = useDrawingIndexStatus(
     selectedProjectId,
     selectedMasterDrawingId,
@@ -492,23 +495,36 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
                           {indexSummary}
                         </p>
                       ) : null}
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        data-testid="objects-reindex-button"
-                        disabled={reindexPending || indexInProgress}
-                        onClick={() => void handleReindexDrawing()}
-                      >
-                        <RefreshCw
-                          className={`mr-1.5 h-3.5 w-3.5 ${
-                            reindexPending || indexInProgress ? "animate-spin" : ""
-                          }`}
-                        />
-                        {reindexPending || indexInProgress
-                          ? "Re-running master…"
-                          : "Re-run master index"}
-                      </Button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          data-testid="objects-reindex-button"
+                          disabled={reindexPending || indexInProgress}
+                          onClick={() => void handleReindexDrawing()}
+                        >
+                          <RefreshCw
+                            className={`mr-1.5 h-3.5 w-3.5 ${
+                              reindexPending || indexInProgress ? "animate-spin" : ""
+                            }`}
+                          />
+                          {reindexPending || indexInProgress
+                            ? "Re-running master…"
+                            : "Re-run master index"}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="text-destructive hover:text-destructive"
+                          data-testid="objects-delete-upload-button"
+                          onClick={() => setDeleteDialogOpen(true)}
+                        >
+                          <Trash2 className="mr-1.5 h-3.5 w-3.5" />
+                          Delete upload
+                        </Button>
+                      </div>
                     </div>
                   ) : null}
                 </div>
@@ -890,6 +906,28 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
           </div>
         </CardContent>
       </Card>
+
+      {selectedProjectId != null && selectedMasterDrawingId != null ? (
+        <DeleteDrawingDialog
+          projectId={selectedProjectId}
+          drawing={{
+            id: selectedMasterDrawingId,
+            name:
+              masterDrawingName ??
+              masterWorkspaceQuery.data?.name ??
+              `Drawing ${selectedMasterDrawingId}`,
+          }}
+          open={deleteDialogOpen}
+          onOpenChange={setDeleteDialogOpen}
+          onDeleteSuccess={(deletedId) => {
+            setIsManagingRegions(false);
+            queryClient.removeQueries({
+              queryKey: ["objects-workspace-drawing", selectedProjectId, deletedId],
+            });
+            setDrawing(String(selectedProjectId), null);
+          }}
+        />
+      ) : null}
     </div>
   );
 }

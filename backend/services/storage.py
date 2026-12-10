@@ -623,6 +623,19 @@ class StorageService:
             EvidenceDrawingLink.drawing_id == drawing_id,
         ).delete(synchronize_session=False)
 
+        # Clear any queued/active/failed jobs targeting this drawing so deleted uploads don't stay stuck.
+        for job in (
+            self.db.query(JobQueue)
+            .filter(JobQueue.project_id == project_id)
+            .all()
+        ):
+            payload = getattr(job, "payload", None)
+            if isinstance(payload, dict) and (
+                payload.get("drawing_id") == drawing_id
+                or payload.get("master_drawing_id") == drawing_id
+            ):
+                self.db.delete(job)
+
         try:
             self.db.delete(drawing)
             self.db.commit()
