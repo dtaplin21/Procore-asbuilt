@@ -63,6 +63,9 @@ def save_upload_from_bytes(
     try:
         with open(dest_path, "wb") as f:
             f.write(contents)
+        from services import object_storage
+
+        object_storage.upload_bytes(key, contents, content_type=content_type)
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to save upload: {str(e)}")
     return key
@@ -104,6 +107,9 @@ def save_upload(file: UploadFile, project_id: int, category: str) -> Tuple[str, 
     try:
         with open(dest_path, "wb") as f:
             f.write(contents)
+        from services import object_storage
+
+        object_storage.upload_bytes(key, contents, content_type=file.content_type)
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to save upload: {str(e)}")
 
@@ -117,7 +123,9 @@ def get_file_path(storage_key: str) -> Path:
         p.resolve().relative_to(BASE_UPLOAD_DIR.resolve())
     except Exception:
         raise HTTPException(status_code=400, detail="Invalid storage key")
-    return p
+    from services import object_storage
+
+    return object_storage.ensure_local_cached(storage_key, p)
 
 
 def resolve_stored_file_path(storage_key: str | None) -> Path | None:
@@ -186,6 +194,13 @@ def range_file_response(
 
 
 def delete_file(storage_key: str) -> None:
-    p = get_file_path(storage_key)
+    p = BASE_UPLOAD_DIR / storage_key
+    try:
+        p.resolve().relative_to(BASE_UPLOAD_DIR.resolve())
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid storage key")
     if p.exists():
         p.unlink()
+    from services import object_storage
+
+    object_storage.delete_object(storage_key)

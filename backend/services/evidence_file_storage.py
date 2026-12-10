@@ -62,11 +62,23 @@ def save_upload(
 
     saved_path = root / f"{uuid.uuid4().hex}{suffix}"
     saved_path.write_bytes(file_bytes)
-    return saved_path.resolve()
+    resolved = saved_path.resolve()
+
+    from services import object_storage
+
+    key = storage_key_from_path(resolved)
+    if not Path(key).is_absolute():
+        object_storage.upload_bytes(key, file_bytes)
+    return resolved
 
 
 def delete_upload(path: Path) -> None:
     """Best-effort cleanup — never raises if the file is already gone."""
+    from services import object_storage
+
+    key = storage_key_from_path(Path(path))
+    if not Path(key).is_absolute():
+        object_storage.delete_object(key)
     try:
         Path(path).unlink(missing_ok=True)
     except OSError:

@@ -12,4 +12,6 @@ Use [`Notes/TEMPLATE_FEATURE_DOC.md`](../TEMPLATE_FEATURE_DOC.md) as a starting 
 
 ### Current docs
 
-*(None yet — pillar is ready for system-level impact write-ups.)*
+| File | Topic |
+|------|--------|
+| [`offline-field-sync-decisions.md`](./offline-field-sync-decisions.md) | Locked decisions: append-only markups, revision mismatch, offline auth, High `registered_devices` |

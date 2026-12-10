@@ -46,21 +46,27 @@ def storage_key_to_abs_path(storage_key: str) -> Path:
 
 
 def write_bytes_to_storage_key(storage_key: str, data: bytes) -> Path:
+    from services import object_storage
+
     abs_path = storage_key_to_abs_path(storage_key)
     ensure_parent_dir(abs_path)
     abs_path.write_bytes(data)
+    object_storage.upload_bytes(storage_key, data)
     return abs_path
 
 
 def get_storage_file_size(storage_key: str) -> int | None:
+    from services import object_storage
+
     abs_path = storage_key_to_abs_path(storage_key)
-    if not abs_path.exists():
-        return None
-    return abs_path.stat().st_size
+    return object_storage.get_object_size(storage_key, abs_path)
 
 
 def open_storage_path(storage_key: str) -> Path:
-    return storage_key_to_abs_path(storage_key)
+    from services import object_storage
+
+    abs_path = storage_key_to_abs_path(storage_key)
+    return object_storage.ensure_local_cached(storage_key, abs_path)
 
 
 from typing import Any, Dict, List, Literal, Optional, Sequence, Set, cast
@@ -592,11 +598,16 @@ class StorageService:
         )
 
         paths: List[Path] = []
+        remote_keys: List[str] = []
         sk = cast(Optional[str], drawing.storage_key)
+        if sk:
+            remote_keys.append(sk)
         paths.extend(self._paths_under_upload_root_for_keys(sk))
 
         for rn in self.list_drawing_renditions(drawing_id):
             ik = cast(Optional[str], getattr(rn, "image_storage_key", None))
+            if ik:
+                remote_keys.append(ik)
             paths.extend(self._paths_under_upload_root_for_keys(ik))
 
         deduped: List[Path] = []
@@ -631,6 +642,11 @@ class StorageService:
                     path,
                     exc,
                 )
+
+        from services import object_storage
+
+        for key in dict.fromkeys(remote_keys):
+            object_storage.delete_object(key)
 
     def set_drawing_processing_status(
         self,

@@ -247,6 +247,17 @@ class Settings(BaseSettings):
         description="SHEET_DIGITIZATION_ENABLED",
     )
 
+    #: Uploaded drawings/evidence/renditions storage backend: ``local`` or ``gcs``. Env: ``STORAGE_BACKEND``.
+    storage_backend: Literal["local", "gcs"] = Field(
+        default="local",
+        description="STORAGE_BACKEND",
+    )
+    #: GCS bucket name for uploaded drawings, renditions, and evidence when ``STORAGE_BACKEND=gcs``. Env: ``GCS_UPLOADS_BUCKET``.
+    gcs_uploads_bucket: Optional[str] = Field(
+        default=None,
+        description="GCS_UPLOADS_BUCKET",
+    )
+
     #: GCP project for Document AI batch OCR. Env: ``GOOGLE_CLOUD_PROJECT``.
     google_cloud_project: Optional[str] = Field(default=None, description="GOOGLE_CLOUD_PROJECT")
     #: Document AI regional endpoint location. Env: ``DOCUMENT_AI_LOCATION``.
@@ -420,6 +431,29 @@ class Settings(BaseSettings):
     def _default_sheet_digitization_enabled(self) -> "Settings":
         if self.sheet_digitization_enabled is None:
             object.__setattr__(self, "sheet_digitization_enabled", True)
+        return self
+
+    @field_validator("storage_backend", mode="before")
+    @classmethod
+    def _normalize_storage_backend(cls, v: object) -> object:
+        if isinstance(v, str):
+            s = v.strip().lower()
+            return s if s else "local"
+        return v
+
+    @field_validator("gcs_uploads_bucket", mode="before")
+    @classmethod
+    def _empty_gcs_uploads_bucket_to_none(cls, v: object) -> object:
+        if isinstance(v, str) and not v.strip():
+            return None
+        return v
+
+    @model_validator(mode="after")
+    def _require_gcs_uploads_bucket(self) -> "Settings":
+        if self.storage_backend == "gcs" and not self.gcs_uploads_bucket:
+            raise ValueError(
+                "STORAGE_BACKEND=gcs requires GCS_UPLOADS_BUCKET to be set (bucket name only, no gs://)."
+            )
         return self
 
     @model_validator(mode="after")
