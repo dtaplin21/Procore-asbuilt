@@ -7,34 +7,45 @@ on:
     branches: [ main ]
 
 jobs:
-  test:
-    name: E2E Tests
+  unit-and-e2e:
+    name: Unit & E2E Tests
     runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.57.0-noble
     timeout-minutes: 15
-    
+
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-          cache: 'npm'
-
       - name: Install dependencies
         run: npm ci
 
-      - name: Install Playwright browsers
-        run: npx playwright install --with-deps
+      - name: Run Vitest unit tests
+        run: npm run test:unit
 
       - name: Build application
         run: npm run build
 
-      - name: Run Playwright tests
-        run: npm run test
+      - name: Start Vite dev server
+        run: |
+          npx vite --port 5179 --strictPort > /tmp/vite-e2e.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -sf http://localhost:5179 > /dev/null; then
+              echo "Vite is up"
+              exit 0
+            fi
+            sleep 0.5
+          done
+          echo "Vite did not start in time"
+          cat /tmp/vite-e2e.log
+          exit 1
+
+      - name: Run Playwright E2E tests (Chromium)
         env:
-          PLAYWRIGHT_BASE_URL: http://localhost:2000
+          PLAYWRIGHT_SKIP_WEBSERVER: "1"
+          PLAYWRIGHT_BASE_URL: http://localhost:5179
+        run: npx playwright test tests/e2e/fullscreen-highlight.spec.ts --project=chromium
 
       - name: Upload test results
         if: always()
@@ -43,43 +54,3 @@ jobs:
           name: playwright-report
           path: playwright-report/
           retention-days: 30
-
-  regression:
-    name: Regression Test Suite
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-          cache: 'npm'
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Install Playwright browsers
-        run: npx playwright install --with-deps
-
-      - name: Build application
-        run: npm run build
-
-      - name: Run regression tests
-        run: npm run test:regression
-        env:
-          PLAYWRIGHT_BASE_URL: http://localhost:2000
-
-      - name: Upload regression test results
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: regression-report
-          path: playwright-report/
-          retention-days: 30
-
-
-

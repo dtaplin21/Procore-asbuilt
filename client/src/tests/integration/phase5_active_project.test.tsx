@@ -71,6 +71,21 @@ vi.mock("@/hooks/use-inspection-runs", () => ({
     data: [],
     isLoading: false,
   }),
+  useDeleteInspectionRun: () => ({
+    mutate: vi.fn(),
+    isPending: false,
+    variables: undefined,
+  }),
+  useReindexInspectionRun: () => ({
+    mutate: vi.fn(),
+    isPending: false,
+    variables: undefined,
+  }),
+  useRematchInspectionRun: () => ({
+    mutate: vi.fn(),
+    isPending: false,
+    variables: undefined,
+  }),
 }));
 
 vi.mock("@/lib/api/drawings", () => ({

@@ -1,0 +1,76 @@
+name: CI Autofix
+
+on:
+  workflow_run:
+    workflows: ["CI Tests"]
+    types: [completed]
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: read
+
+jobs:
+  fix:
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' &&
+      !startsWith(github.event.workflow_run.head_branch, 'autofix/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout failing commit
+        uses: actions/checkout@v4
+        with:
+          ref: "${{ github.event.workflow_run.head_sha }}"
+          fetch-depth: 0
+
+      - name: Fetch failed workflow logs
+        env:
+          GH_TOKEN: "${{ github.token }}"
+        run: |
+          gh run view ${{ github.event.workflow_run.id }} --log-failed > failed.log || true
+          tail -n 120 failed.log || true
+
+      - name: Check XAI_API_KEY secret
+        id: check_key
+        env:
+          XAI_API_KEY: "${{ secrets.XAI_API_KEY }}"
+        run: |
+          if [ -z "$XAI_API_KEY" ]; then
+            echo "XAI_API_KEY secret is not configured. Add it in Settings -> Secrets and variables -> Actions to enable autonomous autofix."
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Run autonomous agent
+        if: steps.check_key.outputs.configured == 'true'
+        env:
+          XAI_API_KEY: "${{ secrets.XAI_API_KEY }}"
+        run: |
+          # Install or invoke your headless coding agent CLI here, e.g.:
+          # grok --prompt "Read failed.log, diagnose and fix the root cause, and run the tests."
+          echo "Ready to invoke headless Grok CLI against failed.log"
+
+      - name: Open autofix PR
+        if: steps.check_key.outputs.configured == 'true'
+        env:
+          GH_TOKEN: "${{ github.token }}"
+        run: |
+          if [ -z "$(git status --porcelain)" ]; then
+            echo "No changes produced by agent; skipping PR."
+            exit 0
+          fi
+          git config user.name "ci-autofix[bot]"
+          git config user.email "ci-autofix[bot]@users.noreply.github.com"
+          BRANCH="autofix/${{ github.event.workflow_run.id }}"
+          git checkout -b "$BRANCH"
+          git add -A
+          git commit -m "CI autofix for run ${{ github.event.workflow_run.id }}"
+          git push origin "HEAD:$BRANCH"
+          gh pr create \
+            --base main \
+            --head "$BRANCH" \
+            --title "CI autofix for run ${{ github.event.workflow_run.id }}" \
+            --body "Automated fix generated from failed CI run #${{ github.event.workflow_run.id }}."
