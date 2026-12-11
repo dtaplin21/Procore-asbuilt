@@ -458,6 +458,32 @@ class ProcoreAPIClient:
         )
     
     # Inspections Methods
+    async def get_checklist_lists(
+        self,
+        project_id: str,
+        company_id: Optional[str] = None,
+        params: Optional[Dict[str, Any]] = None,
+    ) -> List[Dict[str, Any]]:
+        """List Procore Checklist/Inspection lists for a project (falls back to /inspections)."""
+        headers = {}
+        if company_id:
+            headers["Procore-Company-Id"] = company_id
+
+        try:
+            data = await self._request(
+                "GET",
+                f"/projects/{project_id}/checklist/lists",
+                params=params,
+                headers=headers,
+            )
+            return self._ensure_list(data)
+        except ExternalServiceError:
+            return await self.get_inspections(
+                project_id=project_id,
+                company_id=company_id,
+                params=params,
+            )
+
     async def get_inspections(
         self,
         project_id: str,

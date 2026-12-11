@@ -100,6 +100,11 @@ class Settings(BaseSettings):
     )
     # Sandbox Developer Portal apps must use login-sandbox + sandbox API, not production hosts.
     procore_environment: Literal["production", "sandbox"] = "production"
+    procore_sync_interval_hours: float = Field(
+        default=12.0,
+        ge=0.5,
+        description="PROCORE_SYNC_INTERVAL_HOURS — how often the AI agent re-scans Procore accounts (default 12h = twice daily)",
+    )
     anthropic_api_key: Optional[str] = None
     #: Required on the API host for inspection mapping / GPT calls (set ``OPENAI_API_KEY`` in env or ``backend/.env``).
     openai_api_key: Optional[str] = Field(default=None, description="OPENAI_API_KEY")
@@ -621,6 +626,12 @@ def procore_api_base_url() -> str:
     if settings.procore_environment == "sandbox":
         return "https://sandbox.procore.com"
     return "https://api.procore.com"
+
+
+def procore_web_base_url() -> str:
+    if settings.procore_environment == "sandbox":
+        return "https://sandbox.procore.com"
+    return "https://app.procore.com"
 
 
 def document_ai_configured(s: Optional[Settings] = None) -> bool:

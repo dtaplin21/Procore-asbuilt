@@ -1,15 +1,28 @@
-import { CheckCircle2, X, XCircle } from "lucide-react";
+import { CheckCircle2, ExternalLink, RefreshCw, X, XCircle } from "lucide-react";
 
+import { Button } from "@/components/ui/button";
+import {
+  type InspectionProcoreLink,
+  isSafeHttpUrl,
+} from "@/lib/api/procore_inspection_links";
 import { parseInspectionHighlightLabel } from "@/lib/inspection_highlight";
 import type { DrawingMarkup } from "@/types/drawing_markup";
 
 export interface InspectionHighlightBannerProps {
   markup: DrawingMarkup;
+  procoreLink?: InspectionProcoreLink | null;
+  syncingProcore?: boolean;
+  procoreSyncError?: string | null;
+  onSyncProcore?: () => void;
   onClose: () => void;
 }
 
 export function InspectionHighlightBanner({
   markup,
+  procoreLink = null,
+  syncingProcore = false,
+  procoreSyncError = null,
+  onSyncProcore,
   onClose,
 }: InspectionHighlightBannerProps) {
   const parsed = parseInspectionHighlightLabel(markup.label);
@@ -17,6 +30,8 @@ export function InspectionHighlightBanner({
   const isPassed = status === "Passed";
   const isFailed = status === "Failed";
   const color = markup.color ?? "#22C55E";
+  const hasProcoreUrl =
+    procoreLink?.matchStatus === "matched" && isSafeHttpUrl(procoreLink.procoreUrl);
 
   return (
     <div
@@ -31,7 +46,7 @@ export function InspectionHighlightBanner({
           className="mt-1 h-4 w-4 shrink-0 rounded-full border border-slate-900/20 shadow-sm"
           style={{ backgroundColor: color }}
         />
-        <div className="min-w-0 flex-1 space-y-1">
+        <div className="min-w-0 flex-1 space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">
             <span
               className="font-semibold text-slate-900"
@@ -66,6 +81,85 @@ export function InspectionHighlightBanner({
           >
             {parsed?.notes ? parsed.notes : "No inspection notes recorded."}
           </p>
+
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            {hasProcoreUrl && procoreLink ? (
+              <Button
+                asChild
+                size="sm"
+                data-testid="procore-view-button"
+                className="min-h-9 touch-manipulation"
+              >
+                <a
+                  href={procoreLink.procoreUrl!}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <ExternalLink className="mr-1.5 h-4 w-4" />
+                  Procore view
+                </a>
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled
+                data-testid="procore-view-button"
+                className="min-h-9 touch-manipulation"
+                title={
+                  procoreLink?.matchReason ||
+                  "Waiting for Procore AI sync to match this inspection number."
+                }
+              >
+                <ExternalLink className="mr-1.5 h-4 w-4" />
+                Procore view
+              </Button>
+            )}
+
+            {onSyncProcore ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                data-testid="procore-sync-now-button"
+                disabled={syncingProcore}
+                onClick={onSyncProcore}
+                className="min-h-9 touch-manipulation text-xs text-slate-600"
+              >
+                <RefreshCw
+                  className={`mr-1.5 h-3.5 w-3.5 ${syncingProcore ? "animate-spin" : ""}`}
+                />
+                {syncingProcore ? "Syncing Procore…" : "Refresh Procore link"}
+              </Button>
+            ) : null}
+
+            {hasProcoreUrl && procoreLink?.procoreInspectionName ? (
+              <span
+                className="text-xs text-slate-500"
+                data-testid="procore-match-summary"
+              >
+                Linked to {procoreLink.procoreInspectionName}
+              </span>
+            ) : !hasProcoreUrl && procoreLink?.matchReason ? (
+              <span
+                className="text-xs text-slate-500"
+                data-testid="procore-unmatched-reason"
+              >
+                {procoreLink.matchReason}
+              </span>
+            ) : null}
+          </div>
+
+          {procoreSyncError ? (
+            <p
+              role="alert"
+              data-testid="procore-sync-error"
+              className="rounded border border-red-200 bg-red-50 px-2.5 py-1 text-xs text-red-800"
+            >
+              {procoreSyncError}
+            </p>
+          ) : null}
         </div>
       </div>
 

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useQuery } from "@tanstack/react-query";
 
 import DrawingOverlayLayer from "@/components/drawing-workspace/drawing_overlay_layer";
 import { DrawingRegionLayer } from "@/components/drawing-workspace/drawing_region_layer";
@@ -24,8 +25,13 @@ import {
   erasePolylineAtPoint,
   formatInspectionHighlightLabel,
   isInspectionHighlightMarkup,
+  parseInspectionHighlightLabel,
   type InspectionHighlightMetadata,
 } from "@/lib/inspection_highlight";
+import {
+  listDrawingInspectionLinks,
+  triggerProcoreInspectionSync,
+} from "@/lib/api/procore_inspection_links";
 import { VocabCategory, VOCABULARY } from "@shared/inspection_vocabulary";
 import type { DrawingOverlay } from "@shared/schema";
 import type { MarkupTool, Pt } from "@/types/drawing_markup";
@@ -139,6 +145,8 @@ export default function DrawingViewer({
   const [saveError, setSaveError] = useState<string | null>(null);
   const [eraseError, setEraseError] = useState<string | null>(null);
   const [selectedHighlightId, setSelectedHighlightId] = useState<string | null>(null);
+  const [syncingProcore, setSyncingProcore] = useState(false);
+  const [procoreSyncError, setProcoreSyncError] = useState<string | null>(null);
   const draftSeq = useRef(0);
   const [inspectionType, setInspectionType] = useState(INSPECTION_TYPES[0] ?? "");
   const [markupStatus, setMarkupStatus] = useState("Open");
@@ -162,6 +170,18 @@ export default function DrawingViewer({
     () => safeMarkups.filter((markup) => isInspectionHighlightMarkup(markup)),
     [safeMarkups],
   );
+
+  const inspectionLinksQuery = useQuery({
+    queryKey: ["drawing-inspection-links", drawing?.id ?? null],
+    queryFn: () => listDrawingInspectionLinks(drawing!.id),
+    enabled: Boolean(touchInspection && drawing?.id != null),
+    staleTime: 30_000,
+  });
+
+  const inspectionLinks = Array.isArray(inspectionLinksQuery.data)
+    ? inspectionLinksQuery.data
+    : [];
+
   const selectedHighlightMarkup = useMemo(
     () =>
       selectedHighlightId == null
@@ -169,6 +189,40 @@ export default function DrawingViewer({
         : inspectedMarks.find((markup) => String(markup.id) === selectedHighlightId) ?? null,
     [inspectedMarks, selectedHighlightId],
   );
+
+  const selectedHighlightProcoreLink = useMemo(() => {
+    if (!selectedHighlightMarkup) return null;
+    const byMarkup = inspectionLinks.find(
+      (link) => link.markupId === selectedHighlightMarkup.id,
+    );
+    if (byMarkup) return byMarkup;
+    const parsed = parseInspectionHighlightLabel(selectedHighlightMarkup.label);
+    if (!parsed?.inspectionNumber) return null;
+    const target = parsed.inspectionNumber.trim().toLowerCase();
+    return (
+      inspectionLinks.find(
+        (link) => link.appInspectionNumber.trim().toLowerCase() === target,
+      ) ?? null
+    );
+  }, [inspectionLinks, selectedHighlightMarkup]);
+
+  const handleSyncProcore = useCallback(async () => {
+    if (syncingProcore) return;
+    setSyncingProcore(true);
+    setProcoreSyncError(null);
+    try {
+      await triggerProcoreInspectionSync({
+        projectId: projectIdProp ?? drawing?.projectId ?? null,
+      });
+      await inspectionLinksQuery.refetch();
+    } catch (err) {
+      setProcoreSyncError(
+        err instanceof Error ? err.message : "Failed to sync Procore inspections.",
+      );
+    } finally {
+      setSyncingProcore(false);
+    }
+  }, [drawing?.projectId, inspectionLinksQuery, projectIdProp, syncingProcore]);
 
   useEffect(() => {
     if (selectedHighlightId != null && !selectedHighlightMarkup) {
@@ -296,6 +350,7 @@ export default function DrawingViewer({
         if (saved === total) {
           setHighlightArmed(false);
           setErasingHighlight(false);
+          void inspectionLinksQuery.refetch();
           toast({
             title: "Inspection saved",
             description: `Inspection #${metadata.inspectionNumber} (${metadata.result}) saved on the master drawing.`,
@@ -502,7 +557,16 @@ export default function DrawingViewer({
         {selectedHighlightMarkup ? (
           <InspectionHighlightBanner
             markup={selectedHighlightMarkup}
-            onClose={() => setSelectedHighlightId(null)}
+            procoreLink={selectedHighlightProcoreLink}
+            syncingProcore={syncingProcore}
+            procoreSyncError={procoreSyncError}
+            onSyncProcore={() => {
+              void handleSyncProcore();
+            }}
+            onClose={() => {
+              setSelectedHighlightId(null);
+              setProcoreSyncError(null);
+            }}
           />
         ) : null}
         {activeHighlightError ? (

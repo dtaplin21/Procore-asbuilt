@@ -34,6 +34,11 @@ from services.inspection_matching_jobs import (
     finalize_inspection_run_for_job_failure,
     process_inspection_match_job,
 )
+from services.procore_sync_scheduler import (
+    PROCORE_INSPECTION_SYNC_JOB_TYPE,
+    maybe_enqueue_scheduled_procore_syncs,
+    process_procore_inspection_sync_job,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -69,6 +74,13 @@ async def handle_job(job: JobQueue) -> None:
                 input_data = {**input_data, "project_id": int(cast(int, job_project_id))}
         input_data = {**input_data, "job_id": int(cast(int, job.id))}
         await process_inspection_match_job(input_data)
+        return
+
+    if job_type == PROCORE_INSPECTION_SYNC_JOB_TYPE:
+        input_data = cast(dict[str, Any] | None, job.input_data)
+        if not input_data or input_data.get("company_id") is None or not input_data.get("procore_user_id"):
+            raise ValueError("procore_inspection_sync job missing company_id or procore_user_id")
+        await process_procore_inspection_sync_job(input_data)
         return
 
     raise ValueError(f"Unknown job_type: {job_type}")
@@ -176,8 +188,26 @@ async def process_one_job() -> bool:
 async def run_worker_loop(poll_interval_seconds: float = 2.0) -> None:
     """Poll for and process jobs until interrupted."""
     logger.info("Job worker started (poll_interval=%s)", poll_interval_seconds)
+    last_schedule_check = 0.0
+    schedule_check_interval = 60.0
     while True:
         try:
+            now_mono = asyncio.get_running_loop().time()
+            if now_mono - last_schedule_check >= schedule_check_interval:
+                last_schedule_check = now_mono
+                sched_db = SessionLocal()
+                try:
+                    enqueued = maybe_enqueue_scheduled_procore_syncs(sched_db)
+                    if enqueued:
+                        logger.info(
+                            "Enqueued %s scheduled twice-daily Procore inspection sync job(s)",
+                            len(enqueued),
+                        )
+                except Exception:
+                    logger.exception("Scheduled Procore sync check failed")
+                finally:
+                    sched_db.close()
+
             processed = await process_one_job()
             if not processed:
                 await asyncio.sleep(poll_interval_seconds)
