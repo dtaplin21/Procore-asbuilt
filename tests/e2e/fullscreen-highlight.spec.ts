@@ -1,0 +1,297 @@
+import { test, expect, type Page } from '@playwright/test';
+
+if (process.env.PLAYWRIGHT_CHROME_BIN) {
+  test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_BIN } });
+}
+
+const OBJECTS_URL = '/objects?projectId=1&drawingId=10';
+
+/** Valid 800x600 SVG served as image/svg+xml so the drawing sheet has real dimensions in Chromium. */
+const SHEET_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600">
+  <rect width="800" height="600" fill="#ffffff" stroke="#cbd5e1" stroke-width="4"/>
+  <line x1="80" y1="150" x2="720" y2="150" stroke="#0f172a" stroke-width="3"/>
+  <line x1="80" y1="350" x2="720" y2="350" stroke="#0f172a" stroke-width="3"/>
+</svg>`;
+
+interface StoredMarkup {
+  id: number;
+  drawingId: number;
+  page: number;
+  kind: string;
+  points: [number, number][];
+  label: string | null;
+  inspectionType: string | null;
+  status: string | null;
+  color: string | null;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+async function setupObjectsMocks(page: Page) {
+  let nextMarkupId = 1;
+  const markups: StoredMarkup[] = [];
+  const createdPayloads: Array<Record<string, unknown>> = [];
+  const deletedIds: number[] = [];
+
+  await page.route(/\/api\/projects(\?.*)?$/, (route) =>
+    route.fulfill({
+      json: {
+        items: [{ id: 1, company_id: 1, name: 'Demo Tower A', status: 'active' }],
+        total: 1,
+      },
+    }),
+  );
+
+  await page.route(/\/api\/projects\/1\/drawings(\?.*)?$/, (route) =>
+    route.fulfill({
+      json: {
+        drawings: [
+          {
+            id: 10,
+            projectId: 1,
+            name: 'Master.pdf',
+            source: 'upload',
+            processingStatus: 'ready',
+            processingError: null,
+            pageCount: 1,
+            activePage: 1,
+            fileUrl: '/api/projects/1/drawings/10/pages/1/image',
+            sourceFileUrl: null,
+            widthPx: 800,
+            heightPx: 600,
+          },
+        ],
+      },
+    }),
+  );
+
+  await page.route(/\/api\/projects\/1\/drawings\/10$/, (route) =>
+    route.fulfill({
+      json: {
+        id: 10,
+        projectId: 1,
+        name: 'Master.pdf',
+        source: 'upload',
+        processingStatus: 'ready',
+        processingError: null,
+        pageCount: 1,
+        activePage: 1,
+        fileUrl: '/api/projects/1/drawings/10/pages/1/image',
+        sourceFileUrl: null,
+        widthPx: 800,
+        heightPx: 600,
+      },
+    }),
+  );
+
+  await page.route(/\/api\/projects\/1\/drawings\/10\/pages\/1\/image/, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'image/svg+xml',
+      body: SHEET_SVG,
+    }),
+  );
+
+  await page.route(/\/api\/projects\/1\/drawings\/10\/index-status/, (route) =>
+    route.fulfill({
+      json: { index_status: 'ready', index_error: null },
+    }),
+  );
+
+  await page.route(/\/api\/projects\/1\/drawings\/10\/overlays/, (route) =>
+    route.fulfill({ json: [] }),
+  );
+
+  await page.route(/\/api\/projects\/1\/drawings\/10\/regions\/inspection-summary/, (route) =>
+    route.fulfill({ json: [] }),
+  );
+
+  await page.route(/\/api\/projects\/1\/inspections\/runs/, (route) =>
+    route.fulfill({ json: { items: [] } }),
+  );
+
+  await page.route(/\/api\/drawings\/10\/markups\/summary/, (route) =>
+    route.fulfill({ json: [] }),
+  );
+
+  await page.route(/\/api\/drawings\/10\/markups(\?.*)?$/, async (route) => {
+    const req = route.request();
+    if (req.method() === 'GET') {
+      await route.fulfill({ json: markups });
+      return;
+    }
+    if (req.method() === 'POST') {
+      const body = req.postDataJSON() as Record<string, unknown>;
+      createdPayloads.push(body);
+      const row: StoredMarkup = {
+        id: nextMarkupId++,
+        drawingId: 10,
+        page: Number(body.page ?? 1),
+        kind: String(body.kind ?? 'polyline'),
+        points: body.points as [number, number][],
+        label: (body.label as string | null) ?? null,
+        inspectionType: (body.inspection_type as string | null) ?? null,
+        status: (body.status as string | null) ?? null,
+        color: (body.color as string | null) ?? null,
+        createdBy: 'inspector',
+        createdAt: '2026-12-10T00:00:00Z',
+        updatedAt: '2026-12-10T00:00:00Z',
+      };
+      markups.push(row);
+      await route.fulfill({ status: 201, json: row });
+      return;
+    }
+    await route.continue();
+  });
+
+  await page.route(/\/api\/markups\/(\d+)$/, async (route) => {
+    const req = route.request();
+    if (req.method() === 'DELETE') {
+      const match = req.url().match(/\/api\/markups\/(\d+)$/);
+      const id = match ? Number(match[1]) : -1;
+      deletedIds.push(id);
+      const idx = markups.findIndex((m) => m.id === id);
+      if (idx >= 0) markups.splice(idx, 1);
+      await route.fulfill({ status: 204, body: '' });
+      return;
+    }
+    await route.continue();
+  });
+
+  return { markups, createdPayloads, deletedIds };
+}
+
+test.describe('Full-screen inspection line highlighting E2E', () => {
+  test('traces lines in full screen without panning, erases accidental stroke, validates & saves modal, and persists across reload', async ({
+    page,
+  }) => {
+    const state = await setupObjectsMocks(page);
+
+    await page.goto(OBJECTS_URL);
+    await expect(page.getByTestId('drawing-viewer-image')).toBeVisible({ timeout: 10000 });
+
+    // Enter full screen mode
+    await page.getByRole('button', { name: 'Full view' }).first().click();
+    const frame = page.getByTestId('pan-zoom-frame');
+    await expect(frame).toHaveAttribute('data-fullscreen', 'true');
+
+    // Colors, Highlight, Erase, Undo, Save must be visible inside full screen
+    const toolbar = frame.getByTestId('inspection-highlight-toolbar');
+    await expect(toolbar).toBeVisible();
+    await expect(toolbar.getByTestId('highlight-color-orange')).toBeVisible();
+    await expect(toolbar.getByTestId('highlight-color-blue')).toBeVisible();
+    await expect(toolbar.getByTestId('highlight-erase-button')).toBeVisible();
+    await expect(toolbar.getByTestId('highlight-save-button')).toBeVisible();
+
+    const layer = frame.getByTestId('touch-highlight-layer');
+    const content = frame.getByTestId('pan-zoom-content');
+    const transformBefore = await content.evaluate((el) => (el as HTMLElement).style.transform);
+
+    // Choose Orange and trace the top horizontal line across the sheet
+    await toolbar.getByTestId('highlight-color-orange').click();
+    await expect(layer).toHaveAttribute('data-armed', 'true');
+
+    const box = await layer.boundingBox();
+    expect(box).not.toBeNull();
+    if (!box) return;
+
+    const topY = box.y + box.height * 0.25;
+    const bottomY = box.y + box.height * 0.65;
+    const startX = box.x + box.width * 0.15;
+    const endX = box.x + box.width * 0.85;
+
+    await page.mouse.move(startX, topY);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.5, topY, { steps: 6 });
+    await page.mouse.move(endX, topY, { steps: 6 });
+    await page.mouse.up();
+
+    // Verify traced line appeared in Orange and PanZoomContainer did NOT pan
+    const firstStroke = frame.getByTestId('draft-highlight-draft-1');
+    await expect(firstStroke).toBeAttached();
+    await expect(firstStroke).toHaveAttribute('stroke', '#F97316');
+    const transformAfter = await content.evaluate((el) => (el as HTMLElement).style.transform);
+    expect(transformAfter).toBe(transformBefore);
+
+    // Choose Blue and trace an accidental second line near bottomY
+    await toolbar.getByTestId('highlight-color-blue').click();
+    await page.mouse.move(startX, bottomY);
+    await page.mouse.down();
+    await page.mouse.move(endX, bottomY, { steps: 8 });
+    await page.mouse.up();
+
+    const secondStroke = frame.getByTestId('draft-highlight-draft-2');
+    await expect(secondStroke).toBeAttached();
+    await expect(secondStroke).toHaveAttribute('stroke', '#3B82F6');
+    await expect(toolbar.getByTestId('highlight-unsaved-count')).toHaveText('2 unsaved strokes');
+
+    // Switch to Erase mode and swipe across the accidental Blue line
+    await toolbar.getByTestId('highlight-erase-button').click();
+    await expect(layer).toHaveAttribute('data-erasing', 'true');
+    await page.mouse.move(box.x + box.width * 0.45, bottomY);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.55, bottomY, { steps: 4 });
+    await page.mouse.up();
+
+    // Blue line is erased, Orange line remains
+    await expect(secondStroke).toHaveCount(0);
+    await expect(firstStroke).toBeAttached();
+    await expect(toolbar.getByTestId('highlight-unsaved-count')).toHaveText('1 unsaved stroke');
+
+    // Click Save -> modal pops up above full screen
+    await toolbar.getByTestId('highlight-save-button').click();
+    const modal = page.getByTestId('inspection-highlight-save-modal');
+    await expect(modal).toBeVisible();
+
+    // Empty submit shows required field errors and does not POST
+    await modal.getByTestId('inspection-save-confirm-button').click();
+    await expect(modal.getByTestId('inspection-number-error')).toBeVisible();
+    await expect(modal.getByTestId('inspection-result-error')).toBeVisible();
+    await expect(modal.getByTestId('inspection-notes-error')).toBeVisible();
+    expect(state.createdPayloads).toHaveLength(0);
+
+    // Fill out required fields and save
+    await modal.getByTestId('inspection-number-input').fill('INS-2026');
+    await modal.getByTestId('inspection-result-pass').click();
+    await modal.getByTestId('inspection-notes-input').fill('Verified full-screen line trace.');
+    await modal.getByTestId('inspection-save-confirm-button').click();
+
+    await expect(modal).not.toBeVisible();
+    expect(state.createdPayloads).toHaveLength(1);
+    expect(state.createdPayloads[0]).toMatchObject({
+      page: 1,
+      kind: 'polyline',
+      status: 'Passed',
+      color: '#F97316',
+    });
+
+    // Persisted highlight renders on the sheet
+    const savedStroke = frame.getByTestId('saved-highlight-1');
+    await expect(savedStroke).toBeAttached();
+    await expect(savedStroke).toHaveAttribute('stroke', '#F97316');
+
+    // Reload page and confirm persistence
+    await page.reload();
+    await expect(page.getByTestId('saved-highlight-1')).toBeAttached({ timeout: 10000 });
+    await expect(page.getByTestId('saved-highlight-1')).toHaveAttribute('stroke', '#F97316');
+
+    // Re-enter full screen and erase the persisted highlight
+    await page.getByRole('button', { name: 'Full view' }).first().click();
+    const frame2 = page.getByTestId('pan-zoom-frame');
+    await expect(frame2).toHaveAttribute('data-fullscreen', 'true');
+    await frame2.getByTestId('highlight-erase-button').click();
+
+    const layer2 = frame2.getByTestId('touch-highlight-layer');
+    const box2 = await layer2.boundingBox();
+    expect(box2).not.toBeNull();
+    if (!box2) return;
+
+    await page.mouse.move(box2.x + box2.width * 0.5, box2.y + box2.height * 0.25);
+    await page.mouse.down();
+    await page.mouse.up();
+
+    await expect(frame2.getByTestId('saved-highlight-1')).toHaveCount(0);
+    expect(state.deletedIds).toEqual([1]);
+  });
+});

@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 
-import { normalizeStroke } from "@/lib/inspection_highlight";
+import { findHitStrokeId, normalizeStroke } from "@/lib/inspection_highlight";
 import { toFraction } from "@/lib/markup_geometry";
 import type { Pt } from "@/types/drawing_markup";
 
@@ -11,12 +11,16 @@ export interface HighlightStroke {
 }
 
 export interface TouchHighlightLayerProps {
-  /** When false the sheet can still be panned and regions stay tappable. */
+  /** When false (and not erasing) the sheet can still be panned and regions stay tappable. */
   armed: boolean;
+  /** When true, tapping or dragging across any highlight erases it instead of drawing. */
+  erasing?: boolean;
   color: string;
   saved: HighlightStroke[];
   drafts: HighlightStroke[];
   onStroke: (points: Pt[]) => void;
+  onEraseDraft?: (id: string) => void;
+  onEraseSaved?: (id: string) => void;
 }
 
 function strokePoints(points: Pt[]): string {
@@ -47,30 +51,53 @@ function HighlighterPath({
 }
 
 /**
- * Finger (and mouse) highlighter sitting on the master sheet.
+ * Finger (and mouse) highlighter & eraser sitting on the master sheet.
  * Coordinates are page fractions so a saved stroke lands in the same place
  * after zoom or on another iPad.
  */
 export function TouchHighlightLayer({
   armed,
+  erasing = false,
   color,
   saved,
   drafts,
   onStroke,
+  onEraseDraft,
+  onEraseSaved,
 }: TouchHighlightLayerProps) {
   const ref = useRef<HTMLDivElement>(null);
   const active = useRef(false);
+  const activePointerId = useRef<number | null>(null);
   const pointsRef = useRef<Pt[]>([]);
+  const erasedSavedDuringDrag = useRef<Set<string>>(new Set());
   const [live, setLive] = useState<Pt[]>([]);
+
+  const interactive = armed || erasing;
 
   function pointFromEvent(event: React.PointerEvent<HTMLDivElement>): Pt {
     const box = event.currentTarget.getBoundingClientRect();
     return toFraction(box, event.clientX, event.clientY);
   }
 
+  function tryEraseAt(point: Pt) {
+    const draftHit = findHitStrokeId(point, drafts);
+    if (draftHit) {
+      onEraseDraft?.(draftHit);
+      return;
+    }
+    const savedHit = findHitStrokeId(point, saved);
+    if (savedHit && !erasedSavedDuringDrag.current.has(savedHit)) {
+      erasedSavedDuringDrag.current.add(savedHit);
+      onEraseSaved?.(savedHit);
+    }
+  }
+
   function finish() {
     if (!active.current) return;
     active.current = false;
+    activePointerId.current = null;
+    erasedSavedDuringDrag.current.clear();
+    if (erasing) return;
     const stroke = normalizeStroke(pointsRef.current);
     pointsRef.current = [];
     setLive([]);
@@ -78,26 +105,40 @@ export function TouchHighlightLayer({
   }
 
   function onPointerDown(event: React.PointerEvent<HTMLDivElement>) {
-    if (!armed) return;
+    if (!interactive) return;
     if (event.pointerType === "mouse" && event.button !== 0) return;
+    if (active.current && activePointerId.current !== null && activePointerId.current !== event.pointerId) {
+      return;
+    }
     event.preventDefault();
     event.stopPropagation();
     active.current = true;
+    activePointerId.current = event.pointerId;
     const point = pointFromEvent(event);
-    pointsRef.current = [point];
-    setLive([point]);
     try {
       event.currentTarget.setPointerCapture(event.pointerId);
     } catch {
       /* jsdom and some embedded webviews omit pointer capture. */
     }
+    if (erasing) {
+      erasedSavedDuringDrag.current.clear();
+      tryEraseAt(point);
+      return;
+    }
+    pointsRef.current = [point];
+    setLive([point]);
   }
 
   function onPointerMove(event: React.PointerEvent<HTMLDivElement>) {
-    if (!armed || !active.current) return;
+    if (!interactive || !active.current) return;
+    if (activePointerId.current !== null && event.pointerId !== activePointerId.current) return;
     event.preventDefault();
     event.stopPropagation();
     const point = pointFromEvent(event);
+    if (erasing) {
+      tryEraseAt(point);
+      return;
+    }
     const last = pointsRef.current[pointsRef.current.length - 1];
     if (last && Math.hypot(point[0] - last[0], point[1] - last[1]) < 0.0015) return;
     pointsRef.current = [...pointsRef.current, point];
@@ -105,7 +146,8 @@ export function TouchHighlightLayer({
   }
 
   function onPointerUp(event: React.PointerEvent<HTMLDivElement>) {
-    if (!armed) return;
+    if (!interactive) return;
+    if (activePointerId.current !== null && event.pointerId !== activePointerId.current) return;
     event.preventDefault();
     event.stopPropagation();
     finish();
@@ -116,13 +158,14 @@ export function TouchHighlightLayer({
       ref={ref}
       data-testid="touch-highlight-layer"
       data-armed={armed ? "true" : "false"}
+      data-erasing={erasing ? "true" : "false"}
       style={{
         position: "absolute",
         inset: 0,
         zIndex: 40,
         touchAction: "none",
-        pointerEvents: armed ? "auto" : "none",
-        cursor: armed ? "crosshair" : "default",
+        pointerEvents: interactive ? "auto" : "none",
+        cursor: erasing ? "cell" : armed ? "crosshair" : "default",
       }}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
@@ -142,7 +185,7 @@ export function TouchHighlightLayer({
         {drafts.map((stroke) => (
           <HighlighterPath key={stroke.id} stroke={stroke} testId={`draft-highlight-${stroke.id}`} />
         ))}
-        {live.length >= 2 ? (
+        {!erasing && live.length >= 2 ? (
           <HighlighterPath
             stroke={{ id: "live", color, points: live }}
             testId="live-highlight"

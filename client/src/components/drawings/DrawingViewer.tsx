@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 
 import DrawingOverlayLayer from "@/components/drawing-workspace/drawing_overlay_layer";
 import { DrawingRegionLayer } from "@/components/drawing-workspace/drawing_region_layer";
+import { InspectionHighlightSaveModal } from "@/components/drawing-workspace/inspection_highlight_save_modal";
 import { InspectionHighlightToolbar } from "@/components/drawing-workspace/inspection_highlight_toolbar";
 import { RegionHoverTooltip } from "@/components/drawing-workspace/region_hover_tooltip";
 import { TouchHighlightLayer, type HighlightStroke } from "@/components/drawing-workspace/touch_highlight_layer";
@@ -18,8 +19,9 @@ import type { RenderableRegion } from "@/lib/drawing-regions/region_display";
 import type { RegionInspectionSummaryEntry } from "@/lib/drawing-regions/types";
 import {
   HIGHLIGHT_COLORS,
-  INSPECTED_LABEL,
-  INSPECTED_STATUS,
+  formatInspectionHighlightLabel,
+  isInspectionHighlightMarkup,
+  type InspectionHighlightMetadata,
 } from "@/lib/inspection_highlight";
 import { VocabCategory, VOCABULARY } from "@shared/inspection_vocabulary";
 import type { DrawingOverlay } from "@shared/schema";
@@ -126,9 +128,13 @@ export default function DrawingViewer({
   );
   const [tool, setTool] = useState<MarkupTool>("select");
   const [highlightArmed, setHighlightArmed] = useState(false);
+  const [erasingHighlight, setErasingHighlight] = useState(false);
   const [highlightColor, setHighlightColor] = useState<string>(HIGHLIGHT_COLORS[0].value);
   const [draftStrokes, setDraftStrokes] = useState<HighlightStroke[]>([]);
   const [savingHighlight, setSavingHighlight] = useState(false);
+  const [saveModalOpen, setSaveModalOpen] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [eraseError, setEraseError] = useState<string | null>(null);
   const draftSeq = useRef(0);
   const [inspectionType, setInspectionType] = useState(INSPECTION_TYPES[0] ?? "");
   const [markupStatus, setMarkupStatus] = useState("Open");
@@ -149,14 +155,11 @@ export default function DrawingViewer({
   }, [safeMarkups, selectedId]);
 
   const inspectedMarks = useMemo(
-    () =>
-      safeMarkups.filter(
-        (markup) => markup.kind === "polyline" && markup.label === INSPECTED_LABEL,
-      ),
+    () => safeMarkups.filter((markup) => isInspectionHighlightMarkup(markup)),
     [safeMarkups],
   );
   const sheetMarkups = touchInspection
-    ? safeMarkups.filter((markup) => markup.label !== INSPECTED_LABEL)
+    ? safeMarkups.filter((markup) => !isInspectionHighlightMarkup(markup))
     : safeMarkups;
   const savedHighlights: HighlightStroke[] = inspectedMarks.map((markup) => ({
     id: String(markup.id),
@@ -166,43 +169,100 @@ export default function DrawingViewer({
 
   const addHighlightStroke = useCallback((points: Pt[]) => {
     draftSeq.current += 1;
+    setEraseError(null);
     setDraftStrokes((current) => [
       ...current,
       { id: `draft-${draftSeq.current}`, color: highlightColor, points },
     ]);
   }, [highlightColor]);
 
-  const saveHighlights = useCallback(async () => {
-    if (draftStrokes.length === 0 || savingHighlight) return;
-    setSavingHighlight(true);
-    let saved = 0;
+  const eraseDraftStroke = useCallback((id: string) => {
+    setEraseError(null);
+    setDraftStrokes((current) => current.filter((stroke) => stroke.id !== id));
+  }, []);
+
+  const eraseSavedStroke = useCallback(async (id: string) => {
+    const numericId = Number(id);
+    if (!Number.isFinite(numericId)) return;
+    setEraseError(null);
     try {
-      for (const stroke of draftStrokes) {
-        const made = await create({
-          page,
-          kind: "polyline",
-          points: stroke.points,
-          label: INSPECTED_LABEL,
-          status: INSPECTED_STATUS,
-          color: stroke.color,
-        });
-        if (!made) break;
-        saved += 1;
-      }
-      if (saved > 0) {
-        setDraftStrokes((current) => current.slice(saved));
-      }
-      if (saved === draftStrokes.length) {
-        setHighlightArmed(false);
+      const removed = await remove(numericId);
+      if (removed === null) {
+        const message = "Could not erase the saved highlight. Please try again.";
+        setEraseError(message);
         toast({
-          title: "Area inspected",
-          description: "The highlight is saved on the master drawing.",
+          title: "Erase failed",
+          description: message,
+          variant: "destructive",
         });
       }
-    } finally {
-      setSavingHighlight(false);
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : "Could not erase the saved highlight.";
+      setEraseError(message);
+      toast({
+        title: "Erase failed",
+        description: message,
+        variant: "destructive",
+      });
     }
-  }, [create, draftStrokes, page, savingHighlight]);
+  }, [remove]);
+
+  const saveHighlights = useCallback(
+    async (metadata: InspectionHighlightMetadata): Promise<boolean> => {
+      if (draftStrokes.length === 0 || savingHighlight) return false;
+      setSavingHighlight(true);
+      setSaveError(null);
+      const total = draftStrokes.length;
+      const label = formatInspectionHighlightLabel({
+        inspectionNumber: metadata.inspectionNumber,
+        notes: metadata.notes,
+      });
+      let saved = 0;
+      try {
+        for (const stroke of draftStrokes) {
+          const made = await create({
+            page,
+            kind: "polyline",
+            points: stroke.points,
+            label,
+            status: metadata.result,
+            color: stroke.color,
+          });
+          if (!made) break;
+          saved += 1;
+        }
+        if (saved > 0) {
+          setDraftStrokes((current) => current.slice(saved));
+        }
+        if (saved === total) {
+          setHighlightArmed(false);
+          setErasingHighlight(false);
+          toast({
+            title: "Inspection saved",
+            description: `Inspection #${metadata.inspectionNumber} (${metadata.result}) saved on the master drawing.`,
+          });
+          return true;
+        }
+        const message =
+          saved > 0
+            ? `Saved ${saved} of ${total} highlights before an error occurred. Please retry the remaining highlights.`
+            : "Could not save the highlight. Please check your connection and try again.";
+        setSaveError(message);
+        return false;
+      } catch (err) {
+        const message =
+          err instanceof Error
+            ? err.message
+            : "Could not save the highlight. Please check your connection and try again.";
+        setSaveError(message);
+        return false;
+      } finally {
+        setSavingHighlight(false);
+      }
+    },
+    [create, draftStrokes, page, savingHighlight],
+  );
 
   const resolvedProjectId = projectIdProp ?? drawing?.projectId ?? null;
   const projectIdStr =
@@ -350,30 +410,47 @@ export default function DrawingViewer({
     event.stopPropagation();
   };
 
-  return (
-    <div className="flex min-h-[70vh] w-full flex-1 flex-col overflow-hidden rounded-xl border bg-white">
-      {touchInspection && !legacyPdfEmbed ? (
+  const activeHighlightError = eraseError ?? markupError;
+
+  const touchToolbar =
+    touchInspection && !legacyPdfEmbed ? (
+      <>
         <InspectionHighlightToolbar
           armed={highlightArmed}
+          erasing={erasingHighlight}
           color={highlightColor}
           unsavedCount={draftStrokes.length}
+          hasAnyHighlights={draftStrokes.length > 0 || savedHighlights.length > 0}
           saving={savingHighlight}
-          onToggleArmed={() => setHighlightArmed((armed) => !armed)}
+          onToggleArmed={() => {
+            setErasingHighlight(false);
+            setHighlightArmed((armed) => !armed);
+          }}
+          onToggleErasing={() => {
+            setHighlightArmed(false);
+            setErasingHighlight((erasing) => !erasing);
+          }}
           onColor={(next) => {
             setHighlightColor(next);
+            setErasingHighlight(false);
             setHighlightArmed(true);
           }}
           onUndo={() => setDraftStrokes((current) => current.slice(0, -1))}
           onSave={() => {
-            void saveHighlights();
+            setSaveError(null);
+            setSaveModalOpen(true);
           }}
         />
-      ) : null}
-      {touchInspection && markupError ? (
-        <p role="alert" className="border-b bg-red-50 px-4 py-2 text-sm text-red-800">
-          {markupError}
-        </p>
-      ) : null}
+        {activeHighlightError ? (
+          <p role="alert" className="border-b bg-red-50 px-4 py-2 text-sm text-red-800">
+            {activeHighlightError}
+          </p>
+        ) : null}
+      </>
+    ) : null;
+
+  return (
+    <div className="flex min-h-[70vh] w-full flex-1 flex-col overflow-hidden rounded-xl border bg-white">
       <div className="shrink-0 border-b px-5 py-4">
         <div className="flex items-start justify-between gap-4">
           <div>
@@ -396,7 +473,11 @@ export default function DrawingViewer({
 
       <div className="flex w-full min-h-[min(28rem,70vh)] flex-1">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <PanZoomContainer fullScreen={fullScreen} onFullScreenChange={setFullScreen}>
+        <PanZoomContainer
+          fullScreen={fullScreen}
+          onFullScreenChange={setFullScreen}
+          toolbar={touchToolbar}
+        >
           <div
             ref={layoutRef}
             className={
@@ -472,6 +553,20 @@ export default function DrawingViewer({
                       }}
                     />
                   </div>
+                  {touchInspection ? (
+                    <TouchHighlightLayer
+                      armed={highlightArmed && !erasingHighlight && !savingHighlight}
+                      erasing={erasingHighlight && !savingHighlight}
+                      color={highlightColor}
+                      saved={savedHighlights}
+                      drafts={draftStrokes}
+                      onStroke={addHighlightStroke}
+                      onEraseDraft={eraseDraftStroke}
+                      onEraseSaved={(id) => {
+                        void eraseSavedStroke(id);
+                      }}
+                    />
+                  ) : null}
                 </div>
 
                 {canRenderOverlay ? (
@@ -487,16 +582,6 @@ export default function DrawingViewer({
                   hoveredRegion={hoveredRegion}
                   anchorPosition={cursorPosition}
                 />
-
-                {touchInspection ? (
-                  <TouchHighlightLayer
-                    armed={highlightArmed && !savingHighlight}
-                    color={highlightColor}
-                    saved={savedHighlights}
-                    drafts={draftStrokes}
-                    onStroke={addHighlightStroke}
-                  />
-                ) : null}
 
                 {canRenderOverlay && !touchInspection && visibleRegions.length > 0 ? (
                   <DrawingOverlayLayer
@@ -561,6 +646,20 @@ export default function DrawingViewer({
           </aside>
         ) : null}
       </div>
+
+      {touchInspection && !legacyPdfEmbed ? (
+        <InspectionHighlightSaveModal
+          open={saveModalOpen}
+          strokeCount={draftStrokes.length}
+          saving={savingHighlight}
+          error={saveError}
+          onOpenChange={(nextOpen) => {
+            setSaveModalOpen(nextOpen);
+            if (!nextOpen) setSaveError(null);
+          }}
+          onSubmit={saveHighlights}
+        />
+      ) : null}
     </div>
   );
 }

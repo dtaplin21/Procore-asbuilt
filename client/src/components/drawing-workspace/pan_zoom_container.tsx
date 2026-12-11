@@ -37,6 +37,8 @@ type Props = {
   onFullScreenChange?: (fullScreen: boolean) => void;
   /** Size the sheet to the viewer instead of the artwork's pixel size. */
   fillViewport?: boolean;
+  /** Optional toolbar rendered inside the frame so it stays visible in full screen mode. */
+  toolbar?: ReactNode;
 };
 
 function clamp(value: number, min: number, max: number) {
@@ -65,6 +67,7 @@ export default function PanZoomContainer({
   fullScreen: fullScreenProp,
   onFullScreenChange,
   fillViewport = false,
+  toolbar,
 }: Props) {
   const [uncontrolledFullScreen, setUncontrolledFullScreen] = useState(false);
   const fullScreen = fullScreenProp ?? uncontrolledFullScreen;
@@ -371,6 +374,7 @@ export default function PanZoomContainer({
   useEffect(() => {
     if (!fullScreen) return;
     const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
       if (event.key === "Escape") setFullScreen(false);
     };
     window.addEventListener("keydown", onKey);
@@ -411,6 +415,8 @@ export default function PanZoomContainer({
           </button>
         </div>
       </div>
+
+      {toolbar ? <div className="shrink-0">{toolbar}</div> : null}
 
       <div
         ref={containerRef}

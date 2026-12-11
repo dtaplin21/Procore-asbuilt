@@ -1,10 +1,33 @@
 import type { Pt } from "@/types/drawing_markup";
 
-/** Stored on the markup so saved finger marks can be drawn back as inspected areas. */
+/** Stored on legacy markups so saved finger marks can be drawn back as inspected areas. */
 export const INSPECTED_LABEL = "Inspected";
 
-/** Controlled vocabulary status written when a highlight is saved. */
+/** Prefix for structured inspection highlight labels storing inspection number and notes. */
+export const INSPECTION_HIGHLIGHT_PREFIX = "Inspected:";
+
+/** Default controlled vocabulary status written when a highlight is saved. */
 export const INSPECTED_STATUS = "Passed";
+
+export type InspectionHighlightResult = "Passed" | "Failed";
+
+export interface InspectionHighlightFormValues {
+  inspectionNumber: string;
+  result: InspectionHighlightResult | null;
+  notes: string;
+}
+
+export interface InspectionHighlightMetadata {
+  inspectionNumber: string;
+  result: InspectionHighlightResult;
+  notes: string;
+}
+
+export interface InspectionHighlightFormErrors {
+  inspectionNumber?: string;
+  result?: string;
+  notes?: string;
+}
 
 export const HIGHLIGHT_COLORS = [
   { id: "green", name: "Green", value: "#22C55E" },
@@ -20,6 +43,9 @@ export type HighlightColor = (typeof HIGHLIGHT_COLORS)[number]["value"];
 const MIN_STEP = 0.002;
 const MIN_SPAN = 0.004;
 const MAX_POINTS = 4000;
+
+/** Default hit-test radius in normalized [0, 1] page coordinates for finger erasing. */
+export const DEFAULT_ERASE_RADIUS = 0.025;
 
 /**
  * Drop points that sit on top of each other and turn a finger tap into a
@@ -43,4 +69,104 @@ export function normalizeStroke(points: Pt[]): Pt[] | null {
   const moved = deduped.some((point) => Math.hypot(point[0] - x0, point[1] - y0) >= MIN_SPAN);
   if (!moved) return null;
   return deduped;
+}
+
+/** Validate the required inspection highlight save modal fields. */
+export function validateInspectionHighlightForm(
+  values: InspectionHighlightFormValues,
+): InspectionHighlightFormErrors {
+  const errors: InspectionHighlightFormErrors = {};
+  if (!values.inspectionNumber.trim()) {
+    errors.inspectionNumber = "Inspection number is required.";
+  }
+  if (values.result !== "Passed" && values.result !== "Failed") {
+    errors.result = "Please select Pass or Fail.";
+  }
+  if (!values.notes.trim()) {
+    errors.notes = "Notes are required.";
+  }
+  return errors;
+}
+
+/** Encode inspection number and notes into a DrawingMarkup label without needing a schema change. */
+export function formatInspectionHighlightLabel(meta: {
+  inspectionNumber: string;
+  notes: string;
+}): string {
+  return `${INSPECTION_HIGHLIGHT_PREFIX}${JSON.stringify({
+    inspectionNumber: meta.inspectionNumber.trim(),
+    notes: meta.notes.trim(),
+  })}`;
+}
+
+/** Decode structured inspection highlight metadata from a DrawingMarkup label. */
+export function parseInspectionHighlightLabel(
+  label: string | null | undefined,
+): { inspectionNumber: string; notes: string } | null {
+  if (!label || !label.startsWith(INSPECTION_HIGHLIGHT_PREFIX)) return null;
+  try {
+    const parsed = JSON.parse(label.slice(INSPECTION_HIGHLIGHT_PREFIX.length)) as unknown;
+    if (!parsed || typeof parsed !== "object") return null;
+    const record = parsed as Record<string, unknown>;
+    const inspectionNumber =
+      typeof record.inspectionNumber === "string" ? record.inspectionNumber : "";
+    const notes = typeof record.notes === "string" ? record.notes : "";
+    return { inspectionNumber, notes };
+  } catch {
+    return null;
+  }
+}
+
+/** True if a DrawingMarkup row represents a saved finger inspection highlight. */
+export function isInspectionHighlightMarkup(markup: {
+  kind: string;
+  label?: string | null;
+}): boolean {
+  if (markup.kind !== "polyline") return false;
+  if (markup.label === INSPECTED_LABEL) return true;
+  return Boolean(markup.label && markup.label.startsWith(INSPECTION_HIGHLIGHT_PREFIX));
+}
+
+/** Shortest Euclidean distance from a point to a line segment in normalized coordinates. */
+export function pointToSegmentDistance(point: Pt, a: Pt, b: Pt): number {
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq === 0) return Math.hypot(point[0] - a[0], point[1] - a[1]);
+  const t = Math.max(0, Math.min(1, ((point[0] - a[0]) * dx + (point[1] - a[1]) * dy) / lenSq));
+  const projX = a[0] + t * dx;
+  const projY = a[1] + t * dy;
+  return Math.hypot(point[0] - projX, point[1] - projY);
+}
+
+/** True if a pointer position touches any segment of a polyline stroke within radius. */
+export function strokeHitTest(
+  point: Pt,
+  points: Pt[],
+  radius: number = DEFAULT_ERASE_RADIUS,
+): boolean {
+  if (points.length === 0) return false;
+  if (points.length === 1) {
+    return Math.hypot(point[0] - points[0][0], point[1] - points[0][1]) <= radius;
+  }
+  for (let i = 0; i < points.length - 1; i += 1) {
+    if (pointToSegmentDistance(point, points[i], points[i + 1]) <= radius) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Return the topmost (most recent) stroke id hit by `point`, or null if none. */
+export function findHitStrokeId<T extends { id: string; points: Pt[] }>(
+  point: Pt,
+  strokes: readonly T[],
+  radius: number = DEFAULT_ERASE_RADIUS,
+): string | null {
+  for (let i = strokes.length - 1; i >= 0; i -= 1) {
+    if (strokeHitTest(point, strokes[i].points, radius)) {
+      return strokes[i].id;
+    }
+  }
+  return null;
 }
