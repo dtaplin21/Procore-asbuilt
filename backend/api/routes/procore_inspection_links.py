@@ -248,11 +248,11 @@ def resolve_discrepancy(
     discrepancy_id: int,
     db: Session = Depends(get_db),
 ):
-    """Manually mark an open discrepancy as resolved."""
+    """Manually dismiss/resolve an open discrepancy so subsequent syncs do not recreate it."""
     row = db.get(InspectionDiscrepancy, discrepancy_id)
     if row is None:
         raise HTTPException(404, f"discrepancy {discrepancy_id} not found")
-    row.status = "resolved"
+    row.status = "dismissed"
     row.updated_at = datetime.now(timezone.utc)
     db.commit()
     db.refresh(row)

@@ -473,10 +473,60 @@ def test_discrepancy_and_rag_api_routes():
 
         r_res = client.post(f"/api/discrepancies/{disc.id}/resolve")
         assert r_res.status_code == 200
-        assert r_res.json()["status"] == "resolved"
+        assert r_res.json()["status"] == "dismissed"
 
         r_after = client.get("/api/drawings/100/discrepancies")
         assert r_after.status_code == 200
         assert r_after.json() == []
     finally:
         app.dependency_overrides.pop(route_get_db, None)
+
+
+def test_dismissed_discrepancy_stays_dismissed_across_subsequent_syncs():
+    db = _make_session()
+    _seed_workspace(db)
+
+    fake_client = _FakeProcoreClient(
+        projects=[{"id": "1501853", "name": "Jefferson Hall Utilities"}],
+        checklists={
+            "1501853": [
+                {
+                    "id": "10020",
+                    "number": "20",
+                    "name": "Underground Sewer Trench #20",
+                    "status": "Closed",
+                    "custom_fields": {"Document As-Built Required?": "Yes"},
+                }
+            ]
+        },
+    )
+
+    first = asyncio.run(
+        run_procore_inspection_agent_sync(
+            db,
+            company_id=1,
+            user_id="pc-user-1",
+            procore_company_id="9871",
+            client=fake_client,
+        )
+    )
+    assert first["discrepancies_open"] == 1
+
+    row = db.query(InspectionDiscrepancy).filter_by(company_id=1).one()
+    row.status = "dismissed"
+    db.commit()
+
+    # Re-running the full sync must NOT recreate or reopen the dismissed discrepancy
+    second = asyncio.run(
+        run_procore_inspection_agent_sync(
+            db,
+            company_id=1,
+            user_id="pc-user-1",
+            procore_company_id="9871",
+            client=fake_client,
+        )
+    )
+    assert second["discrepancies_open"] == 0
+    rows = db.query(InspectionDiscrepancy).filter_by(company_id=1).all()
+    assert len(rows) == 1
+    assert rows[0].status == "dismissed"

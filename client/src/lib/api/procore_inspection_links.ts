@@ -94,6 +94,34 @@ export async function listDrawingDiscrepancies(
   return Array.isArray(data) ? (data as InspectionDiscrepancy[]) : [];
 }
 
+export async function listProjectDiscrepancies(
+  projectId: number,
+): Promise<InspectionDiscrepancy[]> {
+  const res = await fetch(apiUrl(`/api/projects/${projectId}/discrepancies`), {
+    credentials: "include",
+  });
+  if (!res.ok) {
+    const detail = await res.text().catch(() => "");
+    throw new Error(detail || `Failed to load project discrepancies (${res.status})`);
+  }
+  const data: unknown = await res.json();
+  return Array.isArray(data) ? (data as InspectionDiscrepancy[]) : [];
+}
+
+export async function resolveDiscrepancy(
+  discrepancyId: number,
+): Promise<InspectionDiscrepancy> {
+  const res = await fetch(apiUrl(`/api/discrepancies/${discrepancyId}/resolve`), {
+    method: "POST",
+    credentials: "include",
+  });
+  if (!res.ok) {
+    const detail = await res.text().catch(() => "");
+    throw new Error(detail || `Failed to dismiss discrepancy (${res.status})`);
+  }
+  return (await res.json()) as InspectionDiscrepancy;
+}
+
 export async function triggerProcoreInspectionSync(params?: {
   projectId?: number | null;
   companyId?: number | null;

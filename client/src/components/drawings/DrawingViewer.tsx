@@ -29,8 +29,11 @@ import {
   type InspectionHighlightMetadata,
 } from "@/lib/inspection_highlight";
 import {
+  isSafeHttpUrl,
   listDrawingDiscrepancies,
   listDrawingInspectionLinks,
+  listProjectDiscrepancies,
+  resolveDiscrepancy,
   triggerProcoreInspectionSync,
 } from "@/lib/api/procore_inspection_links";
 import { VocabCategory, VOCABULARY } from "@shared/inspection_vocabulary";
@@ -179,10 +182,19 @@ export default function DrawingViewer({
     staleTime: 30_000,
   });
 
+  const activeProjectId = projectIdProp ?? drawing?.projectId ?? null;
+
   const drawingDiscrepanciesQuery = useQuery({
     queryKey: ["drawing-discrepancies", drawing?.id ?? null],
     queryFn: () => listDrawingDiscrepancies(drawing!.id),
     enabled: Boolean(touchInspection && drawing?.id != null),
+    staleTime: 30_000,
+  });
+
+  const projectDiscrepanciesQuery = useQuery({
+    queryKey: ["project-discrepancies", activeProjectId],
+    queryFn: () => listProjectDiscrepancies(activeProjectId!),
+    enabled: Boolean(touchInspection && activeProjectId != null),
     staleTime: 30_000,
   });
 
@@ -193,6 +205,34 @@ export default function DrawingViewer({
   const drawingDiscrepancies = Array.isArray(drawingDiscrepanciesQuery.data)
     ? drawingDiscrepanciesQuery.data
     : [];
+
+  const missingAsBuiltDiscrepancies = useMemo(() => {
+    const items = Array.isArray(projectDiscrepanciesQuery.data)
+      ? projectDiscrepanciesQuery.data
+      : [];
+    return items.filter(
+      (item) => item.discrepancyType === "missing_asbuilt" && item.status === "open",
+    );
+  }, [projectDiscrepanciesQuery.data]);
+
+  const handleDismissDiscrepancy = useCallback(
+    async (discrepancyId: number) => {
+      try {
+        await resolveDiscrepancy(discrepancyId);
+        await Promise.all([
+          drawingDiscrepanciesQuery.refetch(),
+          projectDiscrepanciesQuery.refetch(),
+        ]);
+      } catch (err) {
+        toast({
+          title: "Could not dismiss alert",
+          description: err instanceof Error ? err.message : "Please try again.",
+          variant: "destructive",
+        });
+      }
+    },
+    [drawingDiscrepanciesQuery, projectDiscrepanciesQuery],
+  );
 
   const selectedHighlightMarkup = useMemo(
     () =>
@@ -236,6 +276,7 @@ export default function DrawingViewer({
       await Promise.all([
         inspectionLinksQuery.refetch(),
         drawingDiscrepanciesQuery.refetch(),
+        projectDiscrepanciesQuery.refetch(),
       ]);
     } catch (err) {
       setProcoreSyncError(
@@ -588,6 +629,9 @@ export default function DrawingViewer({
             markup={selectedHighlightMarkup}
             procoreLink={selectedHighlightProcoreLink}
             discrepancies={selectedHighlightDiscrepancies}
+            onDismissDiscrepancy={(id) => {
+              void handleDismissDiscrepancy(id);
+            }}
             syncingProcore={syncingProcore}
             procoreSyncError={procoreSyncError}
             onSyncProcore={() => {
@@ -598,6 +642,48 @@ export default function DrawingViewer({
               setProcoreSyncError(null);
             }}
           />
+        ) : null}
+        {missingAsBuiltDiscrepancies.length > 0 ? (
+          <div
+            data-testid="missing-asbuilt-alerts"
+            className="space-y-1 border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-950"
+          >
+            {missingAsBuiltDiscrepancies.slice(0, 3).map((item) => (
+              <div
+                key={item.id}
+                role="alert"
+                data-testid={`missing-asbuilt-alert-${item.id}`}
+                className="flex flex-wrap items-center justify-between gap-2"
+              >
+                <div className="min-w-0 flex-1">
+                  <span className="font-semibold">{item.title}: </span>
+                  <span>{item.details}</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  {isSafeHttpUrl(item.procoreUrl) ? (
+                    <a
+                      href={item.procoreUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-medium underline"
+                    >
+                      Procore view
+                    </a>
+                  ) : null}
+                  <button
+                    type="button"
+                    data-testid={`dismiss-missing-asbuilt-${item.id}`}
+                    onClick={() => {
+                      void handleDismissDiscrepancy(item.id);
+                    }}
+                    className="rounded px-1.5 py-0.5 font-medium underline hover:opacity-80"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
         ) : null}
         {activeHighlightError ? (
           <p role="alert" className="border-b bg-red-50 px-4 py-2 text-sm text-red-800">

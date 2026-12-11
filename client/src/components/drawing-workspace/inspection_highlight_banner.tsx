@@ -20,6 +20,7 @@ export interface InspectionHighlightBannerProps {
   markup: DrawingMarkup;
   procoreLink?: InspectionProcoreLink | null;
   discrepancies?: InspectionDiscrepancy[];
+  onDismissDiscrepancy?: (discrepancyId: number) => void;
   syncingProcore?: boolean;
   procoreSyncError?: string | null;
   onSyncProcore?: () => void;
@@ -30,6 +31,7 @@ export function InspectionHighlightBanner({
   markup,
   procoreLink = null,
   discrepancies = [],
+  onDismissDiscrepancy,
   syncingProcore = false,
   procoreSyncError = null,
   onSyncProcore,
@@ -175,10 +177,20 @@ export function InspectionHighlightBanner({
                   }
                 >
                   <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <div className="font-semibold">{item.title}</div>
                     <div className="text-[11px] opacity-90">{item.details}</div>
                   </div>
+                  {onDismissDiscrepancy ? (
+                    <button
+                      type="button"
+                      data-testid={`dismiss-discrepancy-${item.id}`}
+                      onClick={() => onDismissDiscrepancy(item.id)}
+                      className="shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium underline hover:opacity-80"
+                    >
+                      Dismiss
+                    </button>
+                  ) : null}
                 </div>
               ))}
             </div>

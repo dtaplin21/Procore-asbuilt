@@ -141,7 +141,7 @@ def _upsert_discrepancy(
     q = db.query(InspectionDiscrepancy).filter(
         InspectionDiscrepancy.company_id == company_id,
         InspectionDiscrepancy.discrepancy_type == discrepancy_type,
-        InspectionDiscrepancy.status == "open",
+        InspectionDiscrepancy.status.in_(("open", "dismissed")),
     )
     if markup_id is not None:
         q = q.filter(InspectionDiscrepancy.markup_id == markup_id)
@@ -152,6 +152,11 @@ def _upsert_discrepancy(
         )
 
     row = q.first()
+    if row is not None and row.status == "dismissed":
+        # User manually dismissed this discrepancy — keep it dismissed across syncs
+        row.updated_at = now
+        db.flush()
+        return row
     if row is None:
         row = InspectionDiscrepancy(
             company_id=company_id,
@@ -362,14 +367,17 @@ async def run_discrepancy_agent_for_company(
         .all()
     )
     resolved_count = 0
+    still_open_count = 0
     for row in open_rows:
         if row.id not in active_ids:
             row.status = "resolved"
             row.updated_at = now
             resolved_count += 1
+        else:
+            still_open_count += 1
 
     db.commit()
     return {
-        "open": len(active_ids),
+        "open": still_open_count,
         "resolved": resolved_count,
     }
