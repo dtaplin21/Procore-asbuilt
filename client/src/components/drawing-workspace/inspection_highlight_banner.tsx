@@ -1,7 +1,15 @@
-import { CheckCircle2, ExternalLink, RefreshCw, X, XCircle } from "lucide-react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ExternalLink,
+  RefreshCw,
+  X,
+  XCircle,
+} from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
+  type InspectionDiscrepancy,
   type InspectionProcoreLink,
   isSafeHttpUrl,
 } from "@/lib/api/procore_inspection_links";
@@ -11,6 +19,7 @@ import type { DrawingMarkup } from "@/types/drawing_markup";
 export interface InspectionHighlightBannerProps {
   markup: DrawingMarkup;
   procoreLink?: InspectionProcoreLink | null;
+  discrepancies?: InspectionDiscrepancy[];
   syncingProcore?: boolean;
   procoreSyncError?: string | null;
   onSyncProcore?: () => void;
@@ -20,6 +29,7 @@ export interface InspectionHighlightBannerProps {
 export function InspectionHighlightBanner({
   markup,
   procoreLink = null,
+  discrepancies = [],
   syncingProcore = false,
   procoreSyncError = null,
   onSyncProcore,
@@ -150,6 +160,29 @@ export function InspectionHighlightBanner({
               </span>
             ) : null}
           </div>
+
+          {discrepancies.length > 0 ? (
+            <div className="space-y-1.5 pt-1" data-testid="highlight-discrepancy-alerts">
+              {discrepancies.map((item) => (
+                <div
+                  key={item.id}
+                  role="alert"
+                  data-testid={`discrepancy-alert-${item.discrepancyType}`}
+                  className={
+                    item.severity === "high"
+                      ? "flex items-start gap-2 rounded-md border border-red-200 bg-red-50 px-2.5 py-1.5 text-xs text-red-900"
+                      : "flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900"
+                  }
+                >
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="font-semibold">{item.title}</div>
+                    <div className="text-[11px] opacity-90">{item.details}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : null}
 
           {procoreSyncError ? (
             <p

@@ -17,13 +17,41 @@ export interface InspectionProcoreLink {
   lastSyncedAt: string;
 }
 
+export interface InspectionDiscrepancy {
+  id: number;
+  companyId: number;
+  projectId: number | null;
+  drawingId: number | null;
+  markupId: number | null;
+  procoreAccountInspectionId: number | null;
+  appInspectionNumber: string | null;
+  discrepancyType:
+    | "status_mismatch"
+    | "missing_asbuilt"
+    | "unmatched_in_procore"
+    | "notes_conflict"
+    | string;
+  severity: "high" | "medium" | "low" | string;
+  title: string;
+  details: string;
+  asbuiltStatus: string | null;
+  procoreStatus: string | null;
+  procoreUrl: string | null;
+  status: "open" | "resolved" | string;
+  detectedAt: string;
+  updatedAt: string;
+}
+
 export interface ProcoreInspectionSyncResult {
   company_id: number;
   projects_scanned: number;
   inspections_synced: number;
+  rag_documents_indexed?: number;
   links_total: number;
   links_matched: number;
   links_unmatched: number;
+  discrepancies_open?: number;
+  discrepancies_resolved?: number;
   errors: string[];
   synced_at: string;
 }
@@ -50,6 +78,20 @@ export async function listDrawingInspectionLinks(
   }
   const data: unknown = await res.json();
   return Array.isArray(data) ? (data as InspectionProcoreLink[]) : [];
+}
+
+export async function listDrawingDiscrepancies(
+  drawingId: number,
+): Promise<InspectionDiscrepancy[]> {
+  const res = await fetch(apiUrl(`/api/drawings/${drawingId}/discrepancies`), {
+    credentials: "include",
+  });
+  if (!res.ok) {
+    const detail = await res.text().catch(() => "");
+    throw new Error(detail || `Failed to load discrepancies (${res.status})`);
+  }
+  const data: unknown = await res.json();
+  return Array.isArray(data) ? (data as InspectionDiscrepancy[]) : [];
 }
 
 export async function triggerProcoreInspectionSync(params?: {

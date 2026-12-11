@@ -22,11 +22,13 @@ from api.routes import procore_inspection_links as links_route
 from main import app
 from models.base import Base
 from models.drawing_markup import DrawingMarkup
+from models.inspection_discrepancy import InspectionDiscrepancy
 from models.models import Company, Drawing, JobQueue, ProcoreConnection, Project, User, UserCompany
 from models.procore_inspection_link import (
     InspectionProcoreLink,
     ProcoreAccountInspection,
 )
+from models.rag_document import RagDocument
 from services.procore_sync_scheduler import (
     PROCORE_INSPECTION_SYNC_JOB_TYPE,
     maybe_enqueue_scheduled_procore_syncs,
@@ -68,6 +70,8 @@ def db_session():
             DrawingMarkup.__table__,
             ProcoreAccountInspection.__table__,
             InspectionProcoreLink.__table__,
+            RagDocument.__table__,
+            InspectionDiscrepancy.__table__,
         ],
     )
     Session = sessionmaker(bind=engine, autoflush=False, autocommit=False)

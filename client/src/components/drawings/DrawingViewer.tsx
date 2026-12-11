@@ -29,6 +29,7 @@ import {
   type InspectionHighlightMetadata,
 } from "@/lib/inspection_highlight";
 import {
+  listDrawingDiscrepancies,
   listDrawingInspectionLinks,
   triggerProcoreInspectionSync,
 } from "@/lib/api/procore_inspection_links";
@@ -178,8 +179,19 @@ export default function DrawingViewer({
     staleTime: 30_000,
   });
 
+  const drawingDiscrepanciesQuery = useQuery({
+    queryKey: ["drawing-discrepancies", drawing?.id ?? null],
+    queryFn: () => listDrawingDiscrepancies(drawing!.id),
+    enabled: Boolean(touchInspection && drawing?.id != null),
+    staleTime: 30_000,
+  });
+
   const inspectionLinks = Array.isArray(inspectionLinksQuery.data)
     ? inspectionLinksQuery.data
+    : [];
+
+  const drawingDiscrepancies = Array.isArray(drawingDiscrepanciesQuery.data)
+    ? drawingDiscrepanciesQuery.data
     : [];
 
   const selectedHighlightMarkup = useMemo(
@@ -189,6 +201,13 @@ export default function DrawingViewer({
         : inspectedMarks.find((markup) => String(markup.id) === selectedHighlightId) ?? null,
     [inspectedMarks, selectedHighlightId],
   );
+
+  const selectedHighlightDiscrepancies = useMemo(() => {
+    if (!selectedHighlightMarkup) return [];
+    return drawingDiscrepancies.filter(
+      (item) => item.markupId === selectedHighlightMarkup.id && item.status === "open",
+    );
+  }, [drawingDiscrepancies, selectedHighlightMarkup]);
 
   const selectedHighlightProcoreLink = useMemo(() => {
     if (!selectedHighlightMarkup) return null;
@@ -214,7 +233,10 @@ export default function DrawingViewer({
       await triggerProcoreInspectionSync({
         projectId: projectIdProp ?? drawing?.projectId ?? null,
       });
-      await inspectionLinksQuery.refetch();
+      await Promise.all([
+        inspectionLinksQuery.refetch(),
+        drawingDiscrepanciesQuery.refetch(),
+      ]);
     } catch (err) {
       setProcoreSyncError(
         err instanceof Error ? err.message : "Failed to sync Procore inspections.",
@@ -222,7 +244,13 @@ export default function DrawingViewer({
     } finally {
       setSyncingProcore(false);
     }
-  }, [drawing?.projectId, inspectionLinksQuery, projectIdProp, syncingProcore]);
+  }, [
+    drawing?.projectId,
+    drawingDiscrepanciesQuery,
+    inspectionLinksQuery,
+    projectIdProp,
+    syncingProcore,
+  ]);
 
   useEffect(() => {
     if (selectedHighlightId != null && !selectedHighlightMarkup) {
@@ -351,6 +379,7 @@ export default function DrawingViewer({
           setHighlightArmed(false);
           setErasingHighlight(false);
           void inspectionLinksQuery.refetch();
+          void drawingDiscrepanciesQuery.refetch();
           toast({
             title: "Inspection saved",
             description: `Inspection #${metadata.inspectionNumber} (${metadata.result}) saved on the master drawing.`,
@@ -558,6 +587,7 @@ export default function DrawingViewer({
           <InspectionHighlightBanner
             markup={selectedHighlightMarkup}
             procoreLink={selectedHighlightProcoreLink}
+            discrepancies={selectedHighlightDiscrepancies}
             syncingProcore={syncingProcore}
             procoreSyncError={procoreSyncError}
             onSyncProcore={() => {

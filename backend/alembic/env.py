@@ -21,6 +21,8 @@ import models.drawing_symbol  # noqa: F401
 import models.drawing_markup  # noqa: F401
 import models.offline_sync  # noqa: F401
 import models.procore_inspection_link  # noqa: F401
+import models.rag_document  # noqa: F401
+import models.inspection_discrepancy  # noqa: F401
 import models.legend_reference  # noqa: F401
 import models.models  # noqa: F401 — register ORM tables on Base.metadata
 

@@ -27,6 +27,7 @@ from services.procore_connection_store import (
     upsert_connection,
     delete_connection,
 )
+from services.procore_sync_scheduler import enqueue_procore_inspection_sync_job
 
 router = APIRouter(prefix="/api/procore", tags=["procore-auth"])
 
@@ -87,6 +88,17 @@ async def procore_oauth_callback(
     # Determine the internal company_id we activated (first company persisted in sync_user_info)
     active_conn = get_active_connection(db, procore_user_id)
     active_company_id = cast(int, active_conn.company_id) if active_conn else None
+
+    # Trigger immediate Procore AI sync + Cross-System RAG indexing on account connect
+    if active_company_id is not None and procore_user_id:
+        try:
+            enqueue_procore_inspection_sync_job(
+                db,
+                company_id=active_company_id,
+                procore_user_id=procore_user_id,
+            )
+        except Exception:
+            pass
 
     # Redirect to frontend (same origin as CORS / deployed SPA — config, not hardcoded)
     base = f"{settings.frontend_public_url.rstrip('/')}/settings"
@@ -304,6 +316,16 @@ async def select_active_company(
 
     set_active_company(db, user_id, company_id)
     db.commit()
+
+    # Trigger Procore AI sync + RAG indexing for the newly selected company
+    try:
+        enqueue_procore_inspection_sync_job(
+            db,
+            company_id=int(company_id),
+            procore_user_id=str(user_id),
+        )
+    except Exception:
+        pass
 
     response = {"success": True, "active_company_id": int(company_id)}
     finish_idempotent_operation(db, row_id=cast(int, idem_row.id), response_payload=response)

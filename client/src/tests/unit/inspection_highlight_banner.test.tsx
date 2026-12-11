@@ -96,4 +96,40 @@ describe("InspectionHighlightBanner with Procore view", () => {
       "No active Procore connection found.",
     );
   });
+
+  it("displays Discrepancy Agent alerts alongside the Procore view button", () => {
+    render(
+      <InspectionHighlightBanner
+        markup={sampleMarkup}
+        procoreLink={matchedLink}
+        discrepancies={[
+          {
+            id: 99,
+            companyId: 1,
+            projectId: 2,
+            drawingId: 14,
+            markupId: 42,
+            procoreAccountInspectionId: 7,
+            appInspectionNumber: "INS-1042",
+            discrepancyType: "status_mismatch",
+            severity: "high",
+            title: "Status mismatch for Inspection #INS-1042",
+            details: "Asbuilt recorded Passed, Procore shows Failed.",
+            asbuiltStatus: "Passed",
+            procoreStatus: "Failed",
+            procoreUrl: matchedLink.procoreUrl,
+            status: "open",
+            detectedAt: "2026-12-10T00:00:00Z",
+            updatedAt: "2026-12-10T00:00:00Z",
+          },
+        ]}
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId("highlight-discrepancy-alerts")).toBeInTheDocument();
+    expect(screen.getByTestId("discrepancy-alert-status_mismatch")).toHaveTextContent(
+      "Status mismatch for Inspection #INS-1042",
+    );
+  });
 });
