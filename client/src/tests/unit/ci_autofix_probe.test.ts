@@ -4,6 +4,6 @@ import { describe, expect, it } from "vitest";
 // This file is expected to be removed after the autofix test completes.
 describe("CI autofix probe", () => {
   it("adds two numbers", () => {
-    expect(2 + 2).toBe(5);
+    expect(2 + 2).toBe(4);
   });
 });
