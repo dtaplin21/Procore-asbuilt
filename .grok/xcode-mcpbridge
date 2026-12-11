@@ -1,0 +1,15 @@
+#!/bin/bash
+# mcpbridge only returns Xcode tools when it is pinned to the running
+# Xcode Service process. The GUI Xcode process accepts initialize and then
+# never answers tools/list.
+set -euo pipefail
+
+pid="$(pgrep -f "/Xcode Service.app/Contents/MacOS/Xcode Service" | head -n 1 || true)"
+if [[ -z "${pid}" ]]; then
+  echo "Xcode Service is not running. Start it from Terminal:" >&2
+  echo "  xcrun mcp-server open \"$(cd "$(dirname "$0")/.." && pwd)/ios/App/App.xcodeproj\"" >&2
+  exit 1
+fi
+
+export MCP_XCODE_PID="${pid}"
+exec /usr/bin/xcrun mcpbridge

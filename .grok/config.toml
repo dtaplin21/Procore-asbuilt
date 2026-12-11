@@ -1,0 +1,7 @@
+# Xcode 27 MCP bridge. Xcode Service must already be running, with this
+# project open:
+#   xcrun mcp-server open ios/App/App.xcodeproj
+[mcp_servers.xcode]
+command = "/Users/dominiquetaplin/Repositories/Procore-asbuilt/.grok/xcode-mcpbridge"
+enabled = true
+startup_timeout_sec = 60
