@@ -45,7 +45,7 @@ const MIN_SPAN = 0.004;
 const MAX_POINTS = 4000;
 
 /** Default hit-test radius in normalized [0, 1] page coordinates for finger erasing. */
-export const DEFAULT_ERASE_RADIUS = 0.025;
+export const DEFAULT_ERASE_RADIUS = 0.018;
 
 /**
  * Drop points that sit on top of each other and turn a finger tap into a
@@ -169,4 +169,84 @@ export function findHitStrokeId<T extends { id: string; points: Pt[] }>(
     }
   }
   return null;
+}
+
+/** Subdivide long polyline segments so partial erasing works cleanly even on sparse 2-point lines. */
+export function subdividePolyline(points: Pt[], maxStep: number): Pt[] {
+  if (points.length < 2 || maxStep <= 0) return points;
+  const out: Pt[] = [points[0]];
+  for (let i = 0; i < points.length - 1; i += 1) {
+    const a = points[i];
+    const b = points[i + 1];
+    const dist = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const steps = Math.max(1, Math.ceil(dist / maxStep));
+    for (let s = 1; s <= steps; s += 1) {
+      const t = s / steps;
+      out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+    }
+  }
+  return out;
+}
+
+/**
+ * Erase only the portion of a polyline touched by `eraserPoint` within `radius`.
+ * Returns `{ changed, remaining }` where `remaining` has 0, 1, or 2+ surviving sub-strokes.
+ */
+export function erasePolylineAtPoint(
+  points: Pt[],
+  eraserPoint: Pt,
+  radius: number = DEFAULT_ERASE_RADIUS,
+): { changed: boolean; remaining: Pt[][] } {
+  if (!strokeHitTest(points.length > 0 ? eraserPoint : [0, 0], points, radius)) {
+    return { changed: false, remaining: [points] };
+  }
+  const dense = subdividePolyline(points, Math.max(0.004, radius * 0.45));
+  const remaining: Pt[][] = [];
+  let current: Pt[] = [];
+
+  for (const pt of dense) {
+    const inside = Math.hypot(pt[0] - eraserPoint[0], pt[1] - eraserPoint[1]) <= radius;
+    if (inside) {
+      if (current.length >= 2) {
+        const cleaned = normalizeStroke(current);
+        if (cleaned) remaining.push(cleaned);
+      }
+      current = [];
+    } else {
+      current.push(pt);
+    }
+  }
+  if (current.length >= 2) {
+    const cleaned = normalizeStroke(current);
+    if (cleaned) remaining.push(cleaned);
+  }
+
+  return { changed: true, remaining };
+}
+
+/**
+ * Apply a sequence of eraser points (from a finger swipe) to a polyline,
+ * erasing only the segments touched along the swipe path.
+ */
+export function erasePolylineAlongPath(
+  points: Pt[],
+  eraserPath: readonly Pt[],
+  radius: number = DEFAULT_ERASE_RADIUS,
+): { changed: boolean; remaining: Pt[][] } {
+  if (eraserPath.length === 0) return { changed: false, remaining: [points] };
+  let pieces: Pt[][] = [points];
+  let anyChanged = false;
+
+  for (const eraserPt of eraserPath) {
+    const nextPieces: Pt[][] = [];
+    for (const piece of pieces) {
+      const res = erasePolylineAtPoint(piece, eraserPt, radius);
+      if (res.changed) anyChanged = true;
+      nextPieces.push(...res.remaining);
+    }
+    pieces = nextPieces;
+    if (pieces.length === 0) break;
+  }
+
+  return { changed: anyChanged, remaining: pieces };
 }

@@ -32,6 +32,7 @@ async function setupObjectsMocks(page: Page) {
   let nextMarkupId = 1;
   const markups: StoredMarkup[] = [];
   const createdPayloads: Array<Record<string, unknown>> = [];
+  const patchedPayloads: Array<{ id: number; body: Record<string, unknown> }> = [];
   const deletedIds: number[] = [];
 
   await page.route(/\/api\/projects(\?.*)?$/, (route) =>
@@ -147,9 +148,19 @@ async function setupObjectsMocks(page: Page) {
 
   await page.route(/\/api\/markups\/(\d+)$/, async (route) => {
     const req = route.request();
+    const match = req.url().match(/\/api\/markups\/(\d+)$/);
+    const id = match ? Number(match[1]) : -1;
+    if (req.method() === 'PATCH') {
+      const body = req.postDataJSON() as Record<string, unknown>;
+      patchedPayloads.push({ id, body });
+      const row = markups.find((m) => m.id === id);
+      if (row && Array.isArray(body.points)) {
+        row.points = body.points as [number, number][];
+      }
+      await route.fulfill({ status: 200, json: row ?? {} });
+      return;
+    }
     if (req.method() === 'DELETE') {
-      const match = req.url().match(/\/api\/markups\/(\d+)$/);
-      const id = match ? Number(match[1]) : -1;
       deletedIds.push(id);
       const idx = markups.findIndex((m) => m.id === id);
       if (idx >= 0) markups.splice(idx, 1);
@@ -159,7 +170,7 @@ async function setupObjectsMocks(page: Page) {
     await route.continue();
   });
 
-  return { markups, createdPayloads, deletedIds };
+  return { markups, createdPayloads, patchedPayloads, deletedIds };
 }
 
 test.describe('Full-screen inspection line highlighting E2E', () => {
@@ -207,10 +218,11 @@ test.describe('Full-screen inspection line highlighting E2E', () => {
     await page.mouse.move(endX, topY, { steps: 6 });
     await page.mouse.up();
 
-    // Verify traced line appeared in Orange and PanZoomContainer did NOT pan
+    // Verify traced line appeared in Orange at slimmer width (18) and PanZoomContainer did NOT pan
     const firstStroke = frame.getByTestId('draft-highlight-draft-1');
     await expect(firstStroke).toBeAttached();
     await expect(firstStroke).toHaveAttribute('stroke', '#F97316');
+    await expect(firstStroke).toHaveAttribute('stroke-width', '18');
     const transformAfter = await content.evaluate((el) => (el as HTMLElement).style.transform);
     expect(transformAfter).toBe(transformBefore);
 
@@ -226,17 +238,20 @@ test.describe('Full-screen inspection line highlighting E2E', () => {
     await expect(secondStroke).toHaveAttribute('stroke', '#3B82F6');
     await expect(toolbar.getByTestId('highlight-unsaved-count')).toHaveText('2 unsaved strokes');
 
-    // Switch to Erase mode and swipe across the accidental Blue line
+    // Switch to Erase mode and touch ONLY the middle of the Blue line -> splits into 2 Blue pieces (3 total strokes)
     await toolbar.getByTestId('highlight-erase-button').click();
     await expect(layer).toHaveAttribute('data-erasing', 'true');
-    await page.mouse.move(box.x + box.width * 0.45, bottomY);
+    await page.mouse.move(box.x + box.width * 0.5, bottomY);
     await page.mouse.down();
-    await page.mouse.move(box.x + box.width * 0.55, bottomY, { steps: 4 });
     await page.mouse.up();
 
-    // Blue line is erased, Orange line remains
-    await expect(secondStroke).toHaveCount(0);
+    // Only the touched middle was erased: Orange + 2 remaining Blue halves = 3 unsaved strokes
     await expect(firstStroke).toBeAttached();
+    await expect(toolbar.getByTestId('highlight-unsaved-count')).toHaveText('3 unsaved strokes');
+
+    // Undo the two remaining Blue pieces so only Orange is saved
+    await toolbar.getByTestId('highlight-undo-button').click();
+    await toolbar.getByTestId('highlight-undo-button').click();
     await expect(toolbar.getByTestId('highlight-unsaved-count')).toHaveText('1 unsaved stroke');
 
     // Click Save -> modal pops up above full screen
@@ -288,7 +303,7 @@ test.describe('Full-screen inspection line highlighting E2E', () => {
     await expect(page.getByTestId('saved-highlight-1')).toBeAttached({ timeout: 10000 });
     await expect(page.getByTestId('saved-highlight-1')).toHaveAttribute('stroke', '#F97316');
 
-    // Re-enter full screen and erase the persisted highlight
+    // Re-enter full screen and partially erase the middle of the persisted highlight
     await page.getByRole('button', { name: 'Full view' }).first().click();
     const frame2 = page.getByTestId('pan-zoom-frame');
     await expect(frame2).toHaveAttribute('data-fullscreen', 'true');
@@ -303,7 +318,11 @@ test.describe('Full-screen inspection line highlighting E2E', () => {
     await page.mouse.down();
     await page.mouse.up();
 
-    await expect(frame2.getByTestId('saved-highlight-1')).toHaveCount(0);
-    expect(state.deletedIds).toEqual([1]);
+    // Erasing the middle updates piece 1 (PATCH) and creates piece 2 (POST), keeping both untouched ends
+    await expect(frame2.getByTestId('saved-highlight-1')).toBeAttached();
+    await expect(frame2.getByTestId('saved-highlight-2')).toBeAttached();
+    expect(state.patchedPayloads).toHaveLength(1);
+    expect(state.patchedPayloads[0].id).toBe(1);
+    expect(state.deletedIds).toEqual([]);
   });
 });

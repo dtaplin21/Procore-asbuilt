@@ -22,6 +22,8 @@ export interface TouchHighlightLayerProps {
   onStroke: (points: Pt[]) => void;
   onEraseDraft?: (id: string) => void;
   onEraseSaved?: (id: string) => void;
+  onEraseDraftAtPoint?: (point: Pt) => void;
+  onEraseSavedPath?: (points: Pt[]) => void;
   onSelectSaved?: (id: string) => void;
 }
 
@@ -49,7 +51,7 @@ function HighlighterPath({
       data-selected={selected ? "true" : "false"}
       points={strokePoints(stroke.points)}
       stroke={stroke.color}
-      strokeWidth={selected ? 42 : 36}
+      strokeWidth={selected ? 22 : 18}
       strokeLinecap="round"
       strokeLinejoin="round"
       fill="none"
@@ -108,12 +110,15 @@ export function TouchHighlightLayer({
   onStroke,
   onEraseDraft,
   onEraseSaved,
+  onEraseDraftAtPoint,
+  onEraseSavedPath,
   onSelectSaved,
 }: TouchHighlightLayerProps) {
   const ref = useRef<HTMLDivElement>(null);
   const active = useRef(false);
   const activePointerId = useRef<number | null>(null);
   const pointsRef = useRef<Pt[]>([]);
+  const eraserPathRef = useRef<Pt[]>([]);
   const erasedSavedDuringDrag = useRef<Set<string>>(new Set());
   const [live, setLive] = useState<Pt[]>([]);
 
@@ -125,15 +130,25 @@ export function TouchHighlightLayer({
   }
 
   function tryEraseAt(point: Pt) {
-    const draftHit = findHitStrokeId(point, drafts);
-    if (draftHit) {
-      onEraseDraft?.(draftHit);
+    if (onEraseDraftAtPoint) {
+      onEraseDraftAtPoint(point);
+    } else if (onEraseDraft) {
+      const draftHit = findHitStrokeId(point, drafts);
+      if (draftHit) {
+        onEraseDraft(draftHit);
+        return;
+      }
+    }
+    if (onEraseSavedPath) {
+      eraserPathRef.current = [...eraserPathRef.current, point];
       return;
     }
-    const savedHit = findHitStrokeId(point, saved);
-    if (savedHit && !erasedSavedDuringDrag.current.has(savedHit)) {
-      erasedSavedDuringDrag.current.add(savedHit);
-      onEraseSaved?.(savedHit);
+    if (onEraseSaved) {
+      const savedHit = findHitStrokeId(point, saved);
+      if (savedHit && !erasedSavedDuringDrag.current.has(savedHit)) {
+        erasedSavedDuringDrag.current.add(savedHit);
+        onEraseSaved(savedHit);
+      }
     }
   }
 
@@ -142,7 +157,16 @@ export function TouchHighlightLayer({
     active.current = false;
     activePointerId.current = null;
     erasedSavedDuringDrag.current.clear();
-    if (erasing) return;
+    if (erasing) {
+      if (onEraseSavedPath && eraserPathRef.current.length > 0) {
+        const path = eraserPathRef.current;
+        eraserPathRef.current = [];
+        onEraseSavedPath(path);
+      } else {
+        eraserPathRef.current = [];
+      }
+      return;
+    }
     const stroke = normalizeStroke(pointsRef.current);
     pointsRef.current = [];
     setLive([]);

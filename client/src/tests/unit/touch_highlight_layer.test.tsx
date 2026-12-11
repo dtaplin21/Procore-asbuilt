@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from "vitest";
 import { TouchHighlightLayer } from "@/components/drawing-workspace/touch_highlight_layer";
 import {
   INSPECTED_LABEL,
+  erasePolylineAlongPath,
+  erasePolylineAtPoint,
   findHitStrokeId,
   formatInspectionHighlightLabel,
   isInspectionHighlightMarkup,
@@ -97,6 +99,38 @@ describe("erase hit-testing geometry", () => {
     expect(strokeHitTest([0.5, 0.8], strokes[0].points, 0.025)).toBe(false);
     expect(findHitStrokeId([0.5, 0.21], strokes, 0.025)).toBe("second");
     expect(findHitStrokeId([0.5, 0.8], strokes, 0.025)).toBeNull();
+  });
+
+  it("partially erases only the touched middle of a long highlight, splitting it into two pieces", () => {
+    const line: [number, number][] = [
+      [0.1, 0.5],
+      [0.9, 0.5],
+    ];
+    const res = erasePolylineAtPoint(line, [0.5, 0.5], 0.05);
+    expect(res.changed).toBe(true);
+    expect(res.remaining).toHaveLength(2);
+    // Left surviving piece ends before 0.45, right starts after 0.55
+    const [left, right] = res.remaining;
+    expect(left[0][0]).toBeCloseTo(0.1);
+    expect(left[left.length - 1][0]).toBeLessThan(0.46);
+    expect(right[0][0]).toBeGreaterThan(0.54);
+    expect(right[right.length - 1][0]).toBeCloseTo(0.9);
+  });
+
+  it("trims only one end when erasing near the end, and leaves untouched lines unchanged", () => {
+    const line: [number, number][] = [
+      [0.1, 0.5],
+      [0.9, 0.5],
+    ];
+    const miss = erasePolylineAtPoint(line, [0.5, 0.9], 0.02);
+    expect(miss.changed).toBe(false);
+    expect(miss.remaining).toEqual([line]);
+
+    const trim = erasePolylineAlongPath(line, [[0.88, 0.5], [0.9, 0.5]], 0.05);
+    expect(trim.changed).toBe(true);
+    expect(trim.remaining).toHaveLength(1);
+    expect(trim.remaining[0][0][0]).toBeCloseTo(0.1);
+    expect(trim.remaining[0][trim.remaining[0].length - 1][0]).toBeLessThan(0.84);
   });
 });
 

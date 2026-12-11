@@ -20,6 +20,8 @@ import type { RenderableRegion } from "@/lib/drawing-regions/region_display";
 import type { RegionInspectionSummaryEntry } from "@/lib/drawing-regions/types";
 import {
   HIGHLIGHT_COLORS,
+  erasePolylineAlongPath,
+  erasePolylineAtPoint,
   formatInspectionHighlightLabel,
   isInspectionHighlightMarkup,
   type InspectionHighlightMetadata,
@@ -191,19 +193,68 @@ export default function DrawingViewer({
     ]);
   }, [highlightColor]);
 
-  const eraseDraftStroke = useCallback((id: string) => {
+  const eraseDraftAtPoint = useCallback((point: Pt) => {
     setEraseError(null);
-    setDraftStrokes((current) => current.filter((stroke) => stroke.id !== id));
+    setDraftStrokes((current) => {
+      let anyChanged = false;
+      const next: HighlightStroke[] = [];
+      for (const stroke of current) {
+        const res = erasePolylineAtPoint(stroke.points, point);
+        if (!res.changed) {
+          next.push(stroke);
+          continue;
+        }
+        anyChanged = true;
+        for (const piece of res.remaining) {
+          draftSeq.current += 1;
+          next.push({
+            id: `draft-${draftSeq.current}`,
+            color: stroke.color,
+            points: piece,
+          });
+        }
+      }
+      return anyChanged ? next : current;
+    });
   }, []);
 
-  const eraseSavedStroke = useCallback(async (id: string) => {
-    const numericId = Number(id);
-    if (!Number.isFinite(numericId)) return;
-    setEraseError(null);
-    try {
-      const removed = await remove(numericId);
-      if (removed === null) {
-        const message = "Could not erase the saved highlight. Please try again.";
+  const eraseSavedAlongPath = useCallback(
+    async (eraserPath: Pt[]) => {
+      if (eraserPath.length === 0) return;
+      setEraseError(null);
+      try {
+        for (const markup of inspectedMarks) {
+          const res = erasePolylineAlongPath(markup.points, eraserPath);
+          if (!res.changed) continue;
+          if (res.remaining.length === 0) {
+            const removed = await remove(markup.id);
+            if (removed === null) {
+              throw new Error("Could not erase the saved highlight. Please try again.");
+            }
+          } else {
+            const updated = await update(markup.id, { points: res.remaining[0] });
+            if (updated === null) {
+              throw new Error("Could not erase the saved highlight. Please try again.");
+            }
+            for (const extraPiece of res.remaining.slice(1)) {
+              const created = await create({
+                page: markup.page,
+                kind: "polyline",
+                points: extraPiece,
+                label: markup.label,
+                inspectionType: markup.inspectionType,
+                status: markup.status,
+                color: markup.color,
+              });
+              if (created === null) {
+                throw new Error("Could not erase the saved highlight. Please try again.");
+              }
+            }
+          }
+        }
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : "Could not erase the saved highlight.";
         setEraseError(message);
         toast({
           title: "Erase failed",
@@ -211,17 +262,9 @@ export default function DrawingViewer({
           variant: "destructive",
         });
       }
-    } catch (err) {
-      const message =
-        err instanceof Error ? err.message : "Could not erase the saved highlight.";
-      setEraseError(message);
-      toast({
-        title: "Erase failed",
-        description: message,
-        variant: "destructive",
-      });
-    }
-  }, [remove]);
+    },
+    [create, inspectedMarks, remove, update],
+  );
 
   const saveHighlights = useCallback(
     async (metadata: InspectionHighlightMetadata): Promise<boolean> => {
@@ -583,9 +626,9 @@ export default function DrawingViewer({
                       drafts={draftStrokes}
                       selectedSavedId={selectedHighlightId}
                       onStroke={addHighlightStroke}
-                      onEraseDraft={eraseDraftStroke}
-                      onEraseSaved={(id) => {
-                        void eraseSavedStroke(id);
+                      onEraseDraftAtPoint={eraseDraftAtPoint}
+                      onEraseSavedPath={(path) => {
+                        void eraseSavedAlongPath(path);
                       }}
                       onSelectSaved={setSelectedHighlightId}
                     />

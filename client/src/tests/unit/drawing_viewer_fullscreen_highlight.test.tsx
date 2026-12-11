@@ -10,13 +10,14 @@ import type { DrawingWorkspaceDrawing } from "@/types/drawing_workspace";
 const mockListMarkups = vi.fn();
 const mockMarkupSummary = vi.fn();
 const mockCreateMarkup = vi.fn();
+const mockPatchMarkup = vi.fn();
 const mockDeleteMarkup = vi.fn();
 
 vi.mock("@/lib/markup_api", () => ({
   listMarkups: (...args: unknown[]) => mockListMarkups(...args),
   markupSummary: (...args: unknown[]) => mockMarkupSummary(...args),
   createMarkup: (...args: unknown[]) => mockCreateMarkup(...args),
-  patchMarkup: vi.fn(),
+  patchMarkup: (...args: unknown[]) => mockPatchMarkup(...args),
   deleteMarkup: (...args: unknown[]) => mockDeleteMarkup(...args),
 }));
 
@@ -131,13 +132,18 @@ describe("DrawingViewer full-screen inspection highlighting flow", () => {
     const layer = within(frame).getByTestId("touch-highlight-layer");
     expect(layer).toHaveAttribute("data-armed", "true");
 
-    // Trace first accidental stroke, then erase it
+    // Trace first accidental stroke, then partially erase its middle -> splits into 2 pieces
     drawOnLayer(layer, 20, 80, 160, 80);
     expect(screen.getByTestId("highlight-unsaved-count")).toHaveTextContent("1 unsaved stroke");
 
     fireEvent.click(within(toolbar).getByTestId("highlight-erase-button"));
     expect(layer).toHaveAttribute("data-erasing", "true");
-    drawOnLayer(layer, 90, 80, 100, 80);
+    drawOnLayer(layer, 90, 80, 92, 80);
+    expect(screen.getByTestId("highlight-unsaved-count")).toHaveTextContent("2 unsaved strokes");
+
+    // Undo the two split pieces so we start clean for the intended line
+    fireEvent.click(within(toolbar).getByTestId("highlight-undo-button"));
+    fireEvent.click(within(toolbar).getByTestId("highlight-undo-button"));
     expect(screen.queryByTestId("highlight-unsaved-count")).not.toBeInTheDocument();
 
     // Pick orange again, trace the intended line, and click Save
@@ -251,6 +257,7 @@ describe("DrawingViewer full-screen inspection highlighting flow", () => {
       updatedAt: "2026-12-10T00:00:00Z",
     };
     mockListMarkups.mockResolvedValue([savedRow]);
+    mockPatchMarkup.mockRejectedValue(new Error("Patch failed"));
     mockDeleteMarkup.mockRejectedValue(new Error("Delete failed"));
 
     renderViewer();
@@ -264,7 +271,11 @@ describe("DrawingViewer full-screen inspection highlighting flow", () => {
     drawOnLayer(layer, 100, 50, 105, 50);
 
     await waitFor(() => {
-      expect(mockDeleteMarkup).toHaveBeenCalledWith(expect.anything(), 77);
+      expect(mockPatchMarkup).toHaveBeenCalledWith(
+        expect.anything(),
+        77,
+        expect.objectContaining({ points: expect.any(Array) }),
+      );
       expect(screen.getByRole("alert")).toHaveTextContent("Could not erase the saved highlight.");
     });
   });
