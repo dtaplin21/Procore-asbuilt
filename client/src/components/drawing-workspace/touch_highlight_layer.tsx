@@ -11,16 +11,18 @@ export interface HighlightStroke {
 }
 
 export interface TouchHighlightLayerProps {
-  /** When false (and not erasing) the sheet can still be panned and regions stay tappable. */
+  /** When false (and not erasing) the sheet can still be panned and saved highlights are tappable. */
   armed: boolean;
   /** When true, tapping or dragging across any highlight erases it instead of drawing. */
   erasing?: boolean;
   color: string;
   saved: HighlightStroke[];
   drafts: HighlightStroke[];
+  selectedSavedId?: string | null;
   onStroke: (points: Pt[]) => void;
   onEraseDraft?: (id: string) => void;
   onEraseSaved?: (id: string) => void;
+  onSelectSaved?: (id: string) => void;
 }
 
 function strokePoints(points: Pt[]): string {
@@ -30,22 +32,63 @@ function strokePoints(points: Pt[]): string {
 function HighlighterPath({
   stroke,
   testId,
+  selectable = false,
+  selected = false,
+  onSelect,
 }: {
   stroke: HighlightStroke;
   testId?: string;
+  selectable?: boolean;
+  selected?: boolean;
+  onSelect?: () => void;
 }) {
   if (stroke.points.length < 2) return null;
   return (
     <polyline
       data-testid={testId}
+      data-selected={selected ? "true" : "false"}
       points={strokePoints(stroke.points)}
       stroke={stroke.color}
-      strokeWidth={36}
+      strokeWidth={selected ? 42 : 36}
       strokeLinecap="round"
       strokeLinejoin="round"
       fill="none"
-      opacity={0.55}
+      opacity={selected ? 0.8 : 0.55}
       vectorEffect="non-scaling-stroke"
+      style={
+        selectable
+          ? { pointerEvents: "stroke", cursor: "pointer" }
+          : { pointerEvents: "none" }
+      }
+      role={selectable ? "button" : undefined}
+      tabIndex={selectable ? 0 : undefined}
+      aria-label={selectable ? `View inspection highlight ${stroke.id}` : undefined}
+      onPointerDown={
+        selectable
+          ? (event) => {
+              event.stopPropagation();
+            }
+          : undefined
+      }
+      onClick={
+        selectable && onSelect
+          ? (event) => {
+              event.stopPropagation();
+              onSelect();
+            }
+          : undefined
+      }
+      onKeyDown={
+        selectable && onSelect
+          ? (event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                event.stopPropagation();
+                onSelect();
+              }
+            }
+          : undefined
+      }
     />
   );
 }
@@ -61,9 +104,11 @@ export function TouchHighlightLayer({
   color,
   saved,
   drafts,
+  selectedSavedId = null,
   onStroke,
   onEraseDraft,
   onEraseSaved,
+  onSelectSaved,
 }: TouchHighlightLayerProps) {
   const ref = useRef<HTMLDivElement>(null);
   const active = useRef(false);
@@ -180,7 +225,14 @@ export function TouchHighlightLayer({
         style={{ position: "absolute", inset: 0, overflow: "visible" }}
       >
         {saved.map((stroke) => (
-          <HighlighterPath key={stroke.id} stroke={stroke} testId={`saved-highlight-${stroke.id}`} />
+          <HighlighterPath
+            key={stroke.id}
+            stroke={stroke}
+            testId={`saved-highlight-${stroke.id}`}
+            selectable={!interactive && Boolean(onSelectSaved)}
+            selected={selectedSavedId === stroke.id}
+            onSelect={onSelectSaved ? () => onSelectSaved(stroke.id) : undefined}
+          />
         ))}
         {drafts.map((stroke) => (
           <HighlighterPath key={stroke.id} stroke={stroke} testId={`draft-highlight-${stroke.id}`} />

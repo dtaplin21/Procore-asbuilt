@@ -203,4 +203,46 @@ describe("TouchHighlightLayer", () => {
     expect(onEraseSaved).toHaveBeenCalledWith("42");
     expect(onStroke).not.toHaveBeenCalled();
   });
+
+  it("invokes onSelectSaved when a saved highlight is tapped while idle, but not while armed", () => {
+    const onSelectSaved = vi.fn();
+    const view = render(
+      <div style={{ width: 200, height: 100 }}>
+        <TouchHighlightLayer
+          armed={false}
+          erasing={false}
+          color="#22C55E"
+          saved={[{ id: "42", color: "#3B82F6", points: [[0.1, 0.5], [0.9, 0.5]] }]}
+          drafts={[]}
+          onStroke={vi.fn()}
+          onSelectSaved={onSelectSaved}
+        />
+      </div>,
+    );
+
+    const savedPath = screen.getByTestId("saved-highlight-42");
+    act(() => {
+      savedPath.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(onSelectSaved).toHaveBeenCalledWith("42");
+
+    onSelectSaved.mockClear();
+    view.rerender(
+      <div style={{ width: 200, height: 100 }}>
+        <TouchHighlightLayer
+          armed
+          erasing={false}
+          color="#22C55E"
+          saved={[{ id: "42", color: "#3B82F6", points: [[0.1, 0.5], [0.9, 0.5]] }]}
+          drafts={[]}
+          onStroke={vi.fn()}
+          onSelectSaved={onSelectSaved}
+        />
+      </div>,
+    );
+    act(() => {
+      screen.getByTestId("saved-highlight-42").dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(onSelectSaved).not.toHaveBeenCalled();
+  });
 });

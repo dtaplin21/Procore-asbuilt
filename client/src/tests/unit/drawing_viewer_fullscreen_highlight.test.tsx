@@ -187,6 +187,21 @@ describe("DrawingViewer full-screen inspection highlighting flow", () => {
       expect(screen.queryByTestId("inspection-highlight-save-modal")).not.toBeInTheDocument();
       expect(screen.getByTestId("saved-highlight-99")).toBeInTheDocument();
     });
+
+    // Tapping the saved highlight opens the info banner inside full screen with its metadata
+    fireEvent.click(screen.getByTestId("saved-highlight-99"));
+    const banner = within(frame).getByTestId("inspection-highlight-banner");
+    expect(within(banner).getByTestId("highlight-banner-inspection-number")).toHaveTextContent(
+      "Inspection #INS-500",
+    );
+    expect(within(banner).getByTestId("highlight-banner-status")).toHaveTextContent("Passed");
+    expect(within(banner).getByTestId("highlight-banner-notes")).toHaveTextContent(
+      "Conduit run verified",
+    );
+
+    // Dismissing the banner closes it
+    fireEvent.click(within(banner).getByTestId("highlight-info-banner-close"));
+    expect(screen.queryByTestId("inspection-highlight-banner")).not.toBeInTheDocument();
   });
 
   it("shows an error inside the modal and preserves unsaved strokes if persistence fails", async () => {

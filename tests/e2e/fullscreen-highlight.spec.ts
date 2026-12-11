@@ -271,6 +271,18 @@ test.describe('Full-screen inspection line highlighting E2E', () => {
     await expect(savedStroke).toBeAttached();
     await expect(savedStroke).toHaveAttribute('stroke', '#F97316');
 
+    // Tapping the highlighted area pops up the info banner in full screen
+    await page.mouse.click(box.x + box.width * 0.5, topY);
+    const banner = frame.getByTestId('inspection-highlight-banner');
+    await expect(banner).toBeVisible();
+    await expect(banner.getByTestId('highlight-banner-inspection-number')).toHaveText('Inspection #INS-2026');
+    await expect(banner.getByTestId('highlight-banner-status')).toHaveText('Passed');
+    await expect(banner.getByTestId('highlight-banner-notes')).toHaveText('Verified full-screen line trace.');
+
+    // Close banner
+    await banner.getByTestId('highlight-info-banner-close').click();
+    await expect(banner).not.toBeVisible();
+
     // Reload page and confirm persistence
     await page.reload();
     await expect(page.getByTestId('saved-highlight-1')).toBeAttached({ timeout: 10000 });

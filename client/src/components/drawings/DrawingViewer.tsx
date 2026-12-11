@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 
 import DrawingOverlayLayer from "@/components/drawing-workspace/drawing_overlay_layer";
 import { DrawingRegionLayer } from "@/components/drawing-workspace/drawing_region_layer";
+import { InspectionHighlightBanner } from "@/components/drawing-workspace/inspection_highlight_banner";
 import { InspectionHighlightSaveModal } from "@/components/drawing-workspace/inspection_highlight_save_modal";
 import { InspectionHighlightToolbar } from "@/components/drawing-workspace/inspection_highlight_toolbar";
 import { RegionHoverTooltip } from "@/components/drawing-workspace/region_hover_tooltip";
@@ -135,6 +136,7 @@ export default function DrawingViewer({
   const [saveModalOpen, setSaveModalOpen] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [eraseError, setEraseError] = useState<string | null>(null);
+  const [selectedHighlightId, setSelectedHighlightId] = useState<string | null>(null);
   const draftSeq = useRef(0);
   const [inspectionType, setInspectionType] = useState(INSPECTION_TYPES[0] ?? "");
   const [markupStatus, setMarkupStatus] = useState("Open");
@@ -158,6 +160,19 @@ export default function DrawingViewer({
     () => safeMarkups.filter((markup) => isInspectionHighlightMarkup(markup)),
     [safeMarkups],
   );
+  const selectedHighlightMarkup = useMemo(
+    () =>
+      selectedHighlightId == null
+        ? null
+        : inspectedMarks.find((markup) => String(markup.id) === selectedHighlightId) ?? null,
+    [inspectedMarks, selectedHighlightId],
+  );
+
+  useEffect(() => {
+    if (selectedHighlightId != null && !selectedHighlightMarkup) {
+      setSelectedHighlightId(null);
+    }
+  }, [selectedHighlightId, selectedHighlightMarkup]);
   const sheetMarkups = touchInspection
     ? safeMarkups.filter((markup) => !isInspectionHighlightMarkup(markup))
     : safeMarkups;
@@ -441,6 +456,12 @@ export default function DrawingViewer({
             setSaveModalOpen(true);
           }}
         />
+        {selectedHighlightMarkup ? (
+          <InspectionHighlightBanner
+            markup={selectedHighlightMarkup}
+            onClose={() => setSelectedHighlightId(null)}
+          />
+        ) : null}
         {activeHighlightError ? (
           <p role="alert" className="border-b bg-red-50 px-4 py-2 text-sm text-red-800">
             {activeHighlightError}
@@ -560,11 +581,13 @@ export default function DrawingViewer({
                       color={highlightColor}
                       saved={savedHighlights}
                       drafts={draftStrokes}
+                      selectedSavedId={selectedHighlightId}
                       onStroke={addHighlightStroke}
                       onEraseDraft={eraseDraftStroke}
                       onEraseSaved={(id) => {
                         void eraseSavedStroke(id);
                       }}
+                      onSelectSaved={setSelectedHighlightId}
                     />
                   ) : null}
                 </div>
