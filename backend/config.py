@@ -553,13 +553,19 @@ _DEV_CORS_ORIGINS = [
     "http://127.0.0.1:2000",
 ]
 
+_CAPACITOR_CORS_ORIGINS = (
+    "capacitor://localhost",
+    "https://localhost",
+)
+
 
 def cors_allowed_origins() -> list[str]:
     """
     Origins for FastAPI CORSMiddleware.
 
     If ``CORS_ALLOW_ORIGINS`` is set, only those entries are used (comma-separated), plus
-    ``FRONTEND_PUBLIC_URL`` if missing. If unset, the local development list is used.
+    ``FRONTEND_PUBLIC_URL`` and Capacitor mobile shell origins if missing. If unset, the
+    local development list is used.
     """
     raw = settings.cors_allow_origins.strip()
     if raw:
@@ -569,6 +575,9 @@ def cors_allowed_origins() -> list[str]:
     front = settings.frontend_public_url.strip().rstrip("/")
     if front and front not in origins:
         origins.append(front)
+    for cap_origin in _CAPACITOR_CORS_ORIGINS:
+        if cap_origin not in origins:
+            origins.append(cap_origin)
     return origins
 
 
