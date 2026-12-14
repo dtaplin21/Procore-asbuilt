@@ -71,11 +71,13 @@ jobs:
           grok -p "$PROMPT" --always-approve --output-format plain | tee "$RUNNER_TEMP/agent.log"
 
       - name: Open autofix PR
+        id: autofix
         if: steps.check_key.outputs.configured == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ github.event.workflow_run.id }}
         run: |
+          echo "opened=false" >> "$GITHUB_OUTPUT"
           if [ -z "$(git status --porcelain)" ]; then
             echo "Agent produced no changes; no PR opened."
             exit 0
@@ -98,8 +100,33 @@ jobs:
           git config user.email "ci-autofix[bot]@users.noreply.github.com"
           git commit -m "CI autofix for run ${RUN_ID}"
           git push "$REMOTE" "HEAD:refs/heads/${BRANCH}"
-          gh pr create \
+          PR_URL=$(gh pr create \
             --base main \
             --head "$BRANCH" \
             --title "CI autofix for run ${RUN_ID}" \
-            --body "Automated fix generated from failed CI run #${RUN_ID}. Review before merging."
+            --body "Automated fix generated from failed CI run #${RUN_ID}. Review before merging.")
+          {
+            echo "opened=true"
+            echo "pr_url=${PR_URL}"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "Pull request: ${PR_URL}"
+            echo
+            git show -1 --stat
+          } > "$RUNNER_TEMP/autofix-mail.txt"
+
+      - name: Email autofix summary
+        if: steps.autofix.outputs.opened == 'true'
+        env:
+          GMAIL_ADDRESS: ${{ secrets.GMAIL_ADDRESS }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          GMAIL_NOTIFY_TO: ${{ secrets.GMAIL_NOTIFY_TO }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          if [ -z "$GMAIL_APP_PASSWORD" ] || [ -z "$GMAIL_ADDRESS" ]; then
+            echo "GMAIL_ADDRESS or GMAIL_APP_PASSWORD is not set; skipping email."
+            exit 0
+          fi
+          python3 scripts/notify-email.py \
+            --subject "CI autofix for run ${RUN_ID}" \
+            --body-file "$RUNNER_TEMP/autofix-mail.txt"
