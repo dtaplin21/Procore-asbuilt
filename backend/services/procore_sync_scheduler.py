@@ -97,8 +97,9 @@ def enqueue_procore_inspection_sync_job(
 
     resolved_user_id = user_id if user_id is not None else _resolve_job_user_id(db, company_id)
     if resolved_user_id is None:
-        logger.warning("Skipping Procore sync enqueue for company %s: no user row exists", company_id)
-        return None
+        raise RuntimeError(
+            f"Cannot enqueue Procore inspection sync for company {company_id}: no user row exists"
+        )
 
     resolved_project_id = project_id if project_id is not None else _resolve_job_project_id(db, company_id)
 
@@ -123,6 +124,71 @@ def enqueue_procore_inspection_sync_job(
         previous_status=None,
     )
     return job
+
+
+def try_enqueue_procore_inspection_sync(
+    db: Session,
+    *,
+    company_id: int,
+    procore_user_id: str,
+    project_id: Optional[int] = None,
+    user_id: Optional[int] = None,
+) -> Optional[JobQueue]:
+    """
+    Enqueue Procore inspection sync as a non-blocking side effect.
+
+    On hard failure: log ``side_effect_failed`` and set connection
+    ``sync_status=enqueue_failed`` so the UI can offer Sync Now.
+    Returns ``None`` when enqueue fails or a job is already active.
+    """
+    from observability.side_effects import run_side_effect
+    from services.procore_connection_store import mark_connection_sync_status
+
+    def _enqueue() -> Optional[JobQueue]:
+        return enqueue_procore_inspection_sync_job(
+            db,
+            company_id=int(company_id),
+            procore_user_id=str(procore_user_id),
+            project_id=project_id,
+            user_id=user_id,
+        )
+
+    job = run_side_effect(
+        "PROCORE_SYNC_ENQUEUE_FAILED",
+        _enqueue,
+        company_id=int(company_id),
+        procore_user_id=str(procore_user_id),
+    )
+
+    if job is not None:
+        mark_connection_sync_status(
+            db,
+            company_id=int(company_id),
+            procore_user_id=str(procore_user_id),
+            sync_status="syncing",
+            sync_error_message=None,
+        )
+        return job
+
+    # Soft skip (already active) vs hard failure (exception → None from run_side_effect).
+    if _has_active_sync_job(db, int(company_id)):
+        mark_connection_sync_status(
+            db,
+            company_id=int(company_id),
+            procore_user_id=str(procore_user_id),
+            sync_status="syncing",
+            sync_error_message=None,
+        )
+        return None
+
+    mark_connection_sync_status(
+        db,
+        company_id=int(company_id),
+        procore_user_id=str(procore_user_id),
+        sync_status="enqueue_failed",
+        sync_error_message="Procore sync could not be queued. Tap Sync Now to retry.",
+    )
+    return None
 
 
 def maybe_enqueue_scheduled_procore_syncs(

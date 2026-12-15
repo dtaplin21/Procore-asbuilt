@@ -9,6 +9,7 @@ from models.schemas import RfiIngestionResponse
 from typing import Optional, cast
 from errors import Conflict, ProcoreNotConnected, ProjectNotFound
 from services.procore_connection_store import get_active_connection
+from services.procore_sync_scheduler import try_enqueue_procore_inspection_sync
 
 from services.idempotency import (
     begin_idempotent_operation,
@@ -66,6 +67,14 @@ async def sync_procore(
                 # Sync specific project data
                 # TODO: Sync submittals, RFIs, inspections, etc.
                 response = {"synced": True, "project_id": project_id}
+
+        # Also (re)queue Procore inspection AI sync — clears enqueue_failed when it works.
+        try_enqueue_procore_inspection_sync(
+            db,
+            company_id=cast(int, conn.company_id),
+            procore_user_id=str(user_id),
+        )
+
         finish_idempotent_operation(db, row_id=cast(int, idem_row.id), response_payload=response)
         return response
     except Exception as e:

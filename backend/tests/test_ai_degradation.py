@@ -139,3 +139,34 @@ def test_list_response_keeps_array_shape_but_sets_header():
     assert response.status_code == 200
     assert response.headers.get("x-degraded") == "AI_DEGRADED"
     assert response.json() == [{"id": 1}]
+
+
+def test_openai_client_raise_returns_200_with_degraded_meta():
+    """Force an OpenAI SDK failure through with_ai_fallback → 200 + meta.degraded."""
+    import openai
+
+    app = FastAPI()
+    app.add_middleware(RequestResponseLoggingMiddleware)
+
+    @app.get("/notes")
+    def notes():
+        def call_openai():
+            raise openai.APIConnectionError(request=httpx.Request("POST", "https://api.openai.com/v1"))
+
+        text = with_ai_fallback_sync(
+            "discrepancy_notes",
+            call_openai,
+            lambda: "rule-based notes",
+            model="gpt-4o-mini",
+            message="AI notes unavailable; showing rule-based results.",
+        )
+        return {"notes": text}
+
+    response = TestClient(app).get("/notes")
+    assert response.status_code == 200
+    assert response.headers.get("x-degraded") == "AI_DEGRADED"
+    body = response.json()
+    assert body["notes"] == "rule-based notes"
+    assert body["meta"]["degraded"] is True
+    assert body["meta"]["warnings"][0]["code"] == "AI_DEGRADED"
+    assert body["meta"]["warnings"][0]["feature"] == "discrepancy_notes"

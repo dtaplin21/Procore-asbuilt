@@ -1,39 +1,59 @@
-export class ApiError extends Error {
-  status: number;
-  code: string;
-  details?: Record<string, unknown>;
-  requestId?: string;
+import type { ErrorCode } from "./errorCodes";
 
-  constructor(
-    message: string,
-    options?: {
-      status?: number;
-      code?: string;
-      details?: Record<string, unknown>;
-      requestId?: string;
-    },
-  ) {
-    super(message);
+export class ApiError extends Error {
+  readonly status: number; // 0 for network/client-side errors
+  readonly code: ErrorCode | string;
+  readonly details?: unknown;
+  readonly requestId?: string;
+
+  constructor(opts: {
+    status: number;
+    code: string;
+    message: string;
+    details?: unknown;
+    requestId?: string;
+  }) {
+    super(opts.message);
     this.name = "ApiError";
-    this.status = options?.status ?? 0;
-    this.code = options?.code ?? "INVALID_RESPONSE";
-    this.details = options?.details;
-    this.requestId = options?.requestId;
+    this.status = opts.status;
+    this.code = opts.code;
+    this.details = opts.details;
+    this.requestId = opts.requestId;
+  }
+
+  get isRetryable(): boolean {
+    return (
+      this.status === 0 ||
+      this.status === 429 ||
+      this.status === 502 ||
+      this.status === 503 ||
+      this.status === 504
+    );
   }
 }
 
-export function getErrorMessage(error: unknown, fallback = "Something went wrong."): string {
-  if (error instanceof Error && error.message) {
-    return error.message;
+const FALLBACK = "Something went wrong. Please try again.";
+
+const MESSAGE_OVERRIDES: Partial<Record<string, string>> = {
+  NETWORK_OFFLINE: "You're offline. Check your connection and try again.",
+  NETWORK_ERROR: "Couldn't reach the server. Check your connection.",
+  TIMEOUT: "The request timed out. Try again.",
+};
+
+/** Prefer ApiError overrides / message; optional fallback for non-Error values. */
+export function getErrorMessage(err: unknown, fallback: string = FALLBACK): string {
+  if (err instanceof ApiError) {
+    return MESSAGE_OVERRIDES[err.code] ?? err.message ?? fallback;
   }
+  if (err instanceof Error && err.message) return err.message;
   if (
-    error &&
-    typeof error === "object" &&
-    "message" in error &&
-    typeof (error as { message: unknown }).message === "string" &&
-    (error as { message: string }).message.trim()
+    err &&
+    typeof err === "object" &&
+    "message" in err &&
+    typeof (err as { message: unknown }).message === "string" &&
+    (err as { message: string }).message.trim()
   ) {
-    return (error as { message: string }).message;
+    return (err as { message: string }).message;
   }
   return fallback;
 }

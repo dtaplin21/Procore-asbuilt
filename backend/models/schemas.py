@@ -113,7 +113,7 @@ class CompanyContext(BaseModel):
     matches_active_company: bool
 
 
-DashboardSyncStatus = Literal["idle", "syncing", "error"]
+DashboardSyncStatus = Literal["idle", "syncing", "error", "enqueue_failed"]
 
 
 class SyncHealth(BaseModel):

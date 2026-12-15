@@ -1,12 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const { toast } = vi.hoisted(() => ({ toast: vi.fn() }));
-
-vi.mock("@/hooks/use-toast", () => ({
-  toast,
-  useToast: () => ({ toast }),
-}));
-
+import { AI_DEGRADED_EVENT } from "@/lib/auth_errors";
 import { apiFetch, requestJson } from "@/lib/api/http";
 import { ApiError } from "@/lib/errors";
 
@@ -14,7 +8,6 @@ describe("client error codes", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
-    toast.mockClear();
   });
 
   it("maps a thrown fetch to NETWORK_ERROR", async () => {
@@ -70,7 +63,9 @@ describe("client error codes", () => {
     });
   });
 
-  it("toasts a non-blocking notice when meta.degraded is true", async () => {
+  it("emits a non-blocking notice when meta.degraded is true", async () => {
+    const listener = vi.fn();
+    window.addEventListener(AI_DEGRADED_EVENT, listener);
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue(
@@ -101,11 +96,11 @@ describe("client error codes", () => {
 
     const data = await requestJson<{ ok: boolean }>("/api/projects");
     expect(data.ok).toBe(true);
-    expect(toast).toHaveBeenCalledWith(
-      expect.objectContaining({
-        title: "AI degraded",
-        description: "AI notes unavailable; showing rule-based results.",
-      }),
+    expect(listener).toHaveBeenCalled();
+    const event = listener.mock.calls[0]?.[0] as CustomEvent<{ message: string }>;
+    expect(event.detail.message).toBe(
+      "AI notes unavailable; showing rule-based results.",
     );
+    window.removeEventListener(AI_DEGRADED_EVENT, listener);
   });
 });

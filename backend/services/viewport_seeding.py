@@ -343,7 +343,11 @@ def maybe_seed_viewports_after_index(session: Session, drawing_id: int) -> None:
             "viewport_auto_seed_failed",
             extra={"drawing_id": drawing_id},
         )
-        try:
-            session.rollback()
-        except Exception:  # noqa: BLE001
-            pass
+        from observability.side_effects import run_side_effect
+
+        run_side_effect(
+            "VIEWPORT_AUTO_SEED_ROLLBACK_FAILED",
+            session.rollback,
+            logger_=logger,
+            drawing_id=drawing_id,
+        )

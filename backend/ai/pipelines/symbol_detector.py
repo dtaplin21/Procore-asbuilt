@@ -33,7 +33,12 @@ def resolve_symbol_detector_weights_path(
 
     try:
         from config import settings
-    except Exception:  # noqa: BLE001 — settings optional in unit tests
+    except Exception:
+        logger.warning(
+            "symbol_detector_settings_unavailable",
+            extra={"code": "SYMBOL_DETECTOR_SETTINGS_UNAVAILABLE"},
+            exc_info=True,
+        )
         return None
 
     raw = getattr(settings, "symbol_detector_weights_path", None)
