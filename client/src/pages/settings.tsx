@@ -29,7 +29,10 @@ import {
 } from "@/components/ui/tabs";
 import type { ProcoreConnection } from "@shared/schema";
 
-import { resolveFetchUrl } from "@/lib/api/http";
+import { ErrorState } from "@/components/error-state";
+import { toast } from "@/hooks/use-toast";
+import { apiRequest, requestJson } from "@/lib/api/http";
+import { getErrorMessage } from "@/lib/errors";
 
 type LocalCompany = { id: number; name: string; procore_company_id: string | null };
 
@@ -61,7 +64,7 @@ export default function SettingsPage({
   const [companies, setCompanies] = useState<LocalCompany[]>([]);
   const [selectedCompanyId, setSelectedCompanyId] = useState<string>("");
   const [companyLoading, setCompanyLoading] = useState(false);
-  const [companyError, setCompanyError] = useState<string | null>(null);
+  const [companyError, setCompanyError] = useState<unknown>(null);
 
   useEffect(() => {
     if (activeCompanyId == null) return;
@@ -77,18 +80,9 @@ export default function SettingsPage({
     setCompanyLoading(true);
     setCompanyError(null);
 
-    fetch(
-      resolveFetchUrl(
-        `/api/procore/companies/local?user_id=${encodeURIComponent(userId)}`
-      ),
-      {
-        credentials: "include",
-      }
+    requestJson<LocalCompany[]>(
+      `/api/procore/companies/local?user_id=${encodeURIComponent(userId)}`,
     )
-      .then(async (res) => {
-        if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`);
-        return (await res.json()) as LocalCompany[];
-      })
       .then((rows) => {
         if (cancelled) return;
         setCompanies(rows || []);
@@ -98,7 +92,7 @@ export default function SettingsPage({
       })
       .catch((e) => {
         if (cancelled) return;
-        setCompanyError(e instanceof Error ? e.message : "Failed to load companies");
+        setCompanyError(e);
       })
       .finally(() => {
         if (cancelled) return;
@@ -117,18 +111,13 @@ export default function SettingsPage({
     setCompanyError(null);
     try {
       const qs = new URLSearchParams({ user_id: userId, company_id: nextCompanyId });
-      const res = await fetch(
-        resolveFetchUrl(`/api/procore/company/select?${qs.toString()}`),
-        {
-          method: "POST",
-          credentials: "include",
-        }
-      );
-      if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`);
+      await apiRequest("POST", `/api/procore/company/select?${qs.toString()}`);
       await onRefreshProcoreStatus?.();
       onInvalidateCompanyScopedData?.();
     } catch (e) {
-      setCompanyError(e instanceof Error ? e.message : "Failed to switch company");
+      const message = getErrorMessage(e, "Failed to switch company");
+      setCompanyError(e);
+      toast({ title: "Could not switch company", description: message, variant: "destructive" });
     }
   }
 
@@ -264,11 +253,15 @@ export default function SettingsPage({
                       </Select>
                     </div>
 
-                    {companyError && (
-                      <p className="text-xs text-foreground" data-testid="text-company-error">
-                        {companyError}
-                      </p>
-                    )}
+                    {companyError ? (
+                      <div data-testid="text-company-error">
+                        <ErrorState
+                          title="Could not load companies"
+                          error={companyError}
+                          fallback="Failed to load companies."
+                        />
+                      </div>
+                    ) : null}
                   </div>
 
                   <div className="space-y-3">

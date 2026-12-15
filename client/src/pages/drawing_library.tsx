@@ -8,6 +8,7 @@ import type {
   ProjectDrawingCandidate,
   ProjectDrawingsResponse,
 } from "@/types/drawing_workspace";
+import { ErrorState } from "@/components/error-state";
 import { DeleteDrawingDialog } from "@/components/drawings/DeleteDrawingDialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -87,7 +88,11 @@ export default function DrawingLibraryPage() {
   if (loadError) {
     return (
       <div className="p-4 max-w-5xl mx-auto">
-        <p className="text-sm text-red-600">Failed to load project or drawings.</p>
+        <ErrorState
+          title="Could not load project or drawings"
+          error={loadError}
+          fallback="Failed to load project or drawings."
+        />
         <Link href="/">
           <Button variant="outline" className="mt-4">
             Back to Dashboard

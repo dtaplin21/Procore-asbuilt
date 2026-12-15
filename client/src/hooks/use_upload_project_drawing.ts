@@ -5,6 +5,8 @@ import {
   projectDrawingsQueryKey,
   uploadProjectDrawing,
 } from "@/lib/api/drawings";
+import { toast } from "@/hooks/use-toast";
+import { getErrorMessage } from "@/lib/errors";
 
 /** Return type for {@link useUploadProjectDrawing} — safe to import in components and tests. */
 export type UseUploadProjectDrawingResult = {
@@ -43,8 +45,9 @@ export function useUploadProjectDrawing(): UseUploadProjectDrawingResult {
         return drawing;
       } catch (error) {
         const message =
-          error instanceof Error ? error.message : "Failed to upload drawing";
+          getErrorMessage(error, "Failed to upload drawing");
         setUploadError(message);
+        toast({ title: "Upload failed", description: message, variant: "destructive" });
         throw error;
       } finally {
         setUploading(false);

@@ -116,6 +116,13 @@ async def _openai_check_notes_conflict(
                 return title, details
         return None
     except Exception as exc:
+        from observability.degraded import mark_degraded
+
+        mark_degraded(
+            "AI_DEGRADED",
+            "Notes conflict check skipped.",
+            {"reason": "NOTES_CONFLICT_CHECK_SKIPPED"},
+        )
         logger.warning("Discrepancy Agent notes conflict check skipped (OpenAI error): %s", exc)
         return None
 

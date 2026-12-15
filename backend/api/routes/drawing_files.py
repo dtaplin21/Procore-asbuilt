@@ -1,6 +1,7 @@
+from errors import AppError, app_error_from_http
 from typing import cast
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
@@ -21,21 +22,21 @@ def get_rendered_drawing_page_image(
     drawing = storage.get_drawing_by_id(drawing_id)
 
     if drawing is None or cast(int, drawing.project_id) != project_id:
-        raise HTTPException(status_code=404, detail="Drawing not found")
+        raise app_error_from_http(status_code=404, detail="Drawing not found")
 
     rendition = storage.get_drawing_rendition(drawing_id, page_number)
     if not rendition:
         status = cast(str, drawing.processing_status)
         if status in ("pending", "processing"):
-            raise HTTPException(
+            raise app_error_from_http(
                 status_code=409, detail="Drawing rendition is not ready yet"
             )
-        raise HTTPException(status_code=404, detail="Rendered page image not found")
+        raise app_error_from_http(status_code=404, detail="Rendered page image not found")
 
     image_key = cast(str, rendition.image_storage_key)
     abs_path = open_storage_path(image_key)
     if not abs_path.exists():
-        raise HTTPException(status_code=404, detail="Rendered page image file missing")
+        raise app_error_from_http(status_code=404, detail="Rendered page image file missing")
 
     mime = cast(str, rendition.mime_type)
     return FileResponse(

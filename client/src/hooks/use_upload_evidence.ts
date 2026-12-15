@@ -7,6 +7,8 @@ import {
   uploadEvidence,
   type UploadEvidenceOptions,
 } from "@/lib/api/evidence";
+import { toast } from "@/hooks/use-toast";
+import { getErrorMessage } from "@/lib/errors";
 
 export type UseUploadEvidenceResult = {
   uploading: boolean;
@@ -49,8 +51,9 @@ export function useUploadEvidence(): UseUploadEvidenceResult {
         return evidence;
       } catch (error) {
         const message =
-          error instanceof Error ? error.message : "Failed to upload evidence";
+          getErrorMessage(error, "Failed to upload evidence");
         setUploadError(message);
+        toast({ title: "Upload failed", description: message, variant: "destructive" });
         throw error;
       } finally {
         setUploading(false);

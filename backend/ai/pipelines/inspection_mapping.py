@@ -66,6 +66,7 @@ from ai.pipelines.term_extractor import (
 from models.models import Drawing, DrawingRegion, EvidenceRecord, InspectionRun, Finding
 from services.file_storage import get_file_path
 from services.inspection_vocabulary import VocabCategory
+from errors import stored_failure
 from services.storage import StorageService
 from services.overlay_geometry import UNMAPPED_GEOMETRY
 from ai.pipelines.resolution_vocab import RESOLUTION_VOCAB_CATEGORIES
@@ -681,6 +682,13 @@ Respond with only the type, e.g. hvac or electrical."""
                 return t
         return "unknown"
     except Exception as e:
+        from observability.degraded import mark_degraded
+
+        mark_degraded(
+            "AI_DEGRADED",
+            "Inspection type model unavailable; using unknown.",
+            {"reason": "INSPECTION_TYPE_LLM_FALLBACK"},
+        )
         logger.warning("inspection_type_llm_failed", extra={"error": str(e)})
         return "unknown"
 
@@ -735,6 +743,13 @@ NOTES: <short summary, 1-2 sentences>"""
             notes = raw.split("notes:")[-1].strip().split("\n")[0].strip()[:500]
         return outcome, notes
     except Exception as e:
+        from observability.degraded import mark_degraded
+
+        mark_degraded(
+            "AI_DEGRADED",
+            "Outcome model unavailable; using unknown outcome.",
+            {"reason": "OUTCOME_LLM_FALLBACK"},
+        )
         logger.warning("extract_outcomes_llm_failed", extra={"error": str(e)})
         return "unknown", ""
 
@@ -1156,7 +1171,7 @@ def run_inspection_mapping(db: Session, run: InspectionRun) -> Dict[str, Any]:
                 run_id,
                 "failed",
                 completed_at=datetime.now(timezone.utc),
-                error_message=err,
+                error_message=stored_failure("INSPECTION_PLACEMENT_FAILED", err),
             )
         except Exception as status_err:
             logger.exception(
@@ -1210,5 +1225,5 @@ def run_inspection_mapping(db: Session, run: InspectionRun) -> Dict[str, Any]:
             "inspection_mapping_pipeline_failed",
             extra={"run_id": run_id},
         )
-        _mark_failed(str(e))
-        return {"run": run, "error": str(e)}
+        _mark_failed("Inspection processing failed")
+        return {"run": run, "error": "Inspection processing failed"}

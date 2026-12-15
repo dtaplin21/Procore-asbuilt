@@ -1,7 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { EvidenceListResponse, EvidenceRecordResponse } from "@shared/schema";
 
-import { readApiError, requestJson, resolveFetchUrl } from "@/lib/api/http";
+import { apiRequest, requestJson, resolveFetchUrl } from "@/lib/api/http";
 
 export type EvidenceUploadType = "spec" | "inspection_doc";
 
@@ -78,18 +78,12 @@ export async function uploadEvidence(
     formData.append("meta", JSON.stringify(options.meta));
   }
 
-  const response = await fetch(resolveFetchUrl(`/api/projects/${pid}/evidence`), {
-    method: "POST",
-    credentials: "include",
+  const response = await apiRequest("POST", `/api/projects/${pid}/evidence`, {
     headers: {
       "Idempotency-Key": crypto.randomUUID(),
     },
     body: formData,
   });
-
-  if (!response.ok) {
-    await readApiError(response);
-  }
 
   return response.json() as Promise<EvidenceRecordResponse>;
 }

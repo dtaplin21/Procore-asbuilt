@@ -99,14 +99,12 @@ export function useRunInspection(projectId: string | null) {
       if (!projectId) {
         throw new Error("Project required");
       }
-      const url = resolveFetchUrl(`/api/projects/${projectId}/inspections/runs`);
-      const res = await fetch(url, {
+      return requestJson<InspectionRun>(`/api/projects/${projectId}/inspections/runs`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           "Idempotency-Key": crypto.randomUUID(),
         },
-        credentials: "include",
         body: JSON.stringify({
           master_drawing_id: body.master_drawing_id,
           evidence_id: body.evidence_id ?? null,
@@ -114,13 +112,6 @@ export function useRunInspection(projectId: string | null) {
           skip_pipeline: body.skip_pipeline ?? false,
         }),
       });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(
-          typeof err.detail === "string" ? err.detail : "Failed to run inspection"
-        );
-      }
-      return res.json();
     },
     onSuccess: (_, variables) => {
       if (projectId) {

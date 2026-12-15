@@ -50,16 +50,7 @@ export async function fetchProjectDashboardSummary(
     ? `/api/projects/${projectId}/dashboard/summary?${query}`
     : `/api/projects/${projectId}/dashboard/summary`;
 
-  const response = await fetch(resolveFetchUrl(url), {
-    method: "GET",
-    credentials: "include",
-  });
-
-  if (!response.ok) {
-    await readApiError(response);
-  }
-
-  return (await response.json()) as DashboardSummaryResponse;
+  return requestJson<DashboardSummaryResponse>(url);
 }
 
 /**
@@ -71,18 +62,9 @@ export async function fetchDrawingDeleteSummary(
   projectId: number,
   drawingId: number
 ): Promise<DrawingDeleteSummaryResponse> {
-  const response = await fetch(
-    resolveFetchUrl(
-      `/api/projects/${projectId}/drawings/${drawingId}/delete-summary`
-    ),
-    { method: "GET", credentials: "include" }
+  return requestJson<DrawingDeleteSummaryResponse>(
+    `/api/projects/${projectId}/drawings/${drawingId}/delete-summary`,
   );
-
-  if (!response.ok) {
-    await readApiError(response);
-  }
-
-  return (await response.json()) as DrawingDeleteSummaryResponse;
 }
 
 /**

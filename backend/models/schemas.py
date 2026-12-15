@@ -11,6 +11,7 @@ from typing import Optional, List, Literal, Any, Dict
 from datetime import datetime, date
 
 from api.schemas.frontend_safe import sanitize_frontend_dict
+from errors import public_error_message
 
 # User Schemas
 class UserBase(BaseModel):
@@ -1002,6 +1003,13 @@ class DrawingAlignmentOverlayResponse(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True, serialize_by_alias=True)
 
+    @field_validator("error_message", mode="before")
+    @classmethod
+    def _public_alignment_error(cls, value: Any) -> Optional[str]:
+        if value is None:
+            return None
+        return public_error_message(str(value))
+
     @field_validator("created_at", mode="before")
     @classmethod
     def _created_at_to_str(cls, v: Any) -> Optional[str]:
@@ -1330,6 +1338,13 @@ class InspectionRunResponse(BaseModel):
 
     model_config = ConfigDict(from_attributes=True)
 
+    @field_validator("error_message", mode="before")
+    @classmethod
+    def _public_run_error(cls, value: Any) -> Optional[str]:
+        if value is None:
+            return None
+        return public_error_message(str(value))
+
 
 class InspectionResultResponse(BaseModel):
     id: int
@@ -1425,7 +1440,15 @@ class JobResponse(BaseModel):
     status: str
     input_data: Optional[dict] = None
     output_url: Optional[str] = None
+    error_message: Optional[str] = None
     created_at: datetime
+
+    @field_validator("error_message", mode="before")
+    @classmethod
+    def _public_job_error(cls, value: Any) -> Optional[str]:
+        if value is None:
+            return None
+        return public_error_message(str(value))
     
     class Config:
         from_attributes = True

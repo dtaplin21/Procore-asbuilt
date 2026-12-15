@@ -1,4 +1,4 @@
-import { apiUrl } from "@/lib/api/base_url";
+import { requestJson } from "@/lib/api/http";
 
 export interface InspectionProcoreLink {
   id: number;
@@ -69,57 +69,30 @@ export function isSafeHttpUrl(url: string | null | undefined): url is string {
 export async function listDrawingInspectionLinks(
   drawingId: number,
 ): Promise<InspectionProcoreLink[]> {
-  const res = await fetch(apiUrl(`/api/drawings/${drawingId}/inspection-links`), {
-    credentials: "include",
-  });
-  if (!res.ok) {
-    const detail = await res.text().catch(() => "");
-    throw new Error(detail || `Failed to load Procore links (${res.status})`);
-  }
-  const data: unknown = await res.json();
+  const data = await requestJson<unknown>(`/api/drawings/${drawingId}/inspection-links`);
   return Array.isArray(data) ? (data as InspectionProcoreLink[]) : [];
 }
 
 export async function listDrawingDiscrepancies(
   drawingId: number,
 ): Promise<InspectionDiscrepancy[]> {
-  const res = await fetch(apiUrl(`/api/drawings/${drawingId}/discrepancies`), {
-    credentials: "include",
-  });
-  if (!res.ok) {
-    const detail = await res.text().catch(() => "");
-    throw new Error(detail || `Failed to load discrepancies (${res.status})`);
-  }
-  const data: unknown = await res.json();
+  const data = await requestJson<unknown>(`/api/drawings/${drawingId}/discrepancies`);
   return Array.isArray(data) ? (data as InspectionDiscrepancy[]) : [];
 }
 
 export async function listProjectDiscrepancies(
   projectId: number,
 ): Promise<InspectionDiscrepancy[]> {
-  const res = await fetch(apiUrl(`/api/projects/${projectId}/discrepancies`), {
-    credentials: "include",
-  });
-  if (!res.ok) {
-    const detail = await res.text().catch(() => "");
-    throw new Error(detail || `Failed to load project discrepancies (${res.status})`);
-  }
-  const data: unknown = await res.json();
+  const data = await requestJson<unknown>(`/api/projects/${projectId}/discrepancies`);
   return Array.isArray(data) ? (data as InspectionDiscrepancy[]) : [];
 }
 
 export async function resolveDiscrepancy(
   discrepancyId: number,
 ): Promise<InspectionDiscrepancy> {
-  const res = await fetch(apiUrl(`/api/discrepancies/${discrepancyId}/resolve`), {
+  return requestJson<InspectionDiscrepancy>(`/api/discrepancies/${discrepancyId}/resolve`, {
     method: "POST",
-    credentials: "include",
   });
-  if (!res.ok) {
-    const detail = await res.text().catch(() => "");
-    throw new Error(detail || `Failed to dismiss discrepancy (${res.status})`);
-  }
-  return (await res.json()) as InspectionDiscrepancy;
 }
 
 export async function triggerProcoreInspectionSync(params?: {
@@ -130,21 +103,7 @@ export async function triggerProcoreInspectionSync(params?: {
   if (params?.projectId != null) qs.set("project_id", String(params.projectId));
   if (params?.companyId != null) qs.set("company_id", String(params.companyId));
   const suffix = qs.toString() ? `?${qs.toString()}` : "";
-  const res = await fetch(apiUrl(`/api/procore/inspection-sync${suffix}`), {
+  return requestJson<ProcoreInspectionSyncResult>(`/api/procore/inspection-sync${suffix}`, {
     method: "POST",
-    credentials: "include",
   });
-  if (!res.ok) {
-    let message = `Procore sync failed (${res.status})`;
-    try {
-      const body = (await res.json()) as { detail?: string };
-      if (typeof body?.detail === "string" && body.detail.trim()) {
-        message = body.detail;
-      }
-    } catch {
-      /* keep default message */
-    }
-    throw new Error(message);
-  }
-  return (await res.json()) as ProcoreInspectionSyncResult;
 }

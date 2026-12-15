@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { toast } from "@/hooks/use-toast";
+import { getErrorMessage } from "@/lib/errors";
 import * as api from "../lib/markup_api";
 import type { DrawingMarkup, MarkupSummaryRow, NewMarkup } from "../types/drawing_markup";
 
@@ -6,7 +8,7 @@ export function useDrawingMarkups(drawingId: number | null, page: number, opts: 
   const [markups, setMarkups] = useState<DrawingMarkup[]>([]);
   const [summary, setSummary] = useState<MarkupSummaryRow[]>([]);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
   const optsRef = useRef(opts);
   optsRef.current = opts;
 
@@ -22,7 +24,7 @@ export function useDrawingMarkups(drawingId: number | null, page: number, opts: 
       setSummary(Array.isArray(sums) ? sums : []);
       setError(null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(e);
     } finally {
       setLoading(false);
     }
@@ -41,7 +43,9 @@ export function useDrawingMarkups(drawingId: number | null, page: number, opts: 
       await reload();
       return out;
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      const message = getErrorMessage(e, "Could not save markup");
+      setError(e);
+      toast({ title: "Could not save markup", description: message, variant: "destructive" });
       return null;
     }
   }, [reload]);

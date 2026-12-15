@@ -2,7 +2,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import type { DrawingResponse } from "@shared/schema";
 import type { ProjectDrawingsResponse } from "@/types/drawing_workspace";
 
-import { readApiError, requestJson, resolveFetchUrl } from "@/lib/api/http";
+import { apiRequest, requestJson, resolveFetchUrl } from "@/lib/api/http";
 import {
   coerceDrawingIdForApi,
   coerceProjectIdForApi,
@@ -158,18 +158,12 @@ export async function uploadProjectDrawing(
   const formData = new FormData();
   formData.append("file", file);
 
-  const response = await fetch(resolveFetchUrl(`/api/projects/${pid}/drawings`), {
-    method: "POST",
-    credentials: "include",
+  const response = await apiRequest("POST", `/api/projects/${pid}/drawings`, {
     headers: {
       "Idempotency-Key": crypto.randomUUID(),
     },
     body: formData,
   });
-
-  if (!response.ok) {
-    await readApiError(response);
-  }
 
   return parseDrawingResponsePayload(await response.json());
 }

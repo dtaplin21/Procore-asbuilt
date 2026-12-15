@@ -46,6 +46,11 @@ class JsonFormatter(logging.Formatter):
             "app_env",
             "log_level",
             "error_class",
+            "error_code",
+            "internal_message",
+            "request_id",
+            "degraded_message",
+            "details",
             "retry_after",
             # workflow_logging.py
             "project_id",

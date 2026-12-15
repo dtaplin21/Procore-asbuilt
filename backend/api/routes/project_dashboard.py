@@ -1,4 +1,5 @@
-from fastapi import APIRouter, Depends, HTTPException
+from errors import AppError, app_error_from_http
+from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 from datetime import datetime, timezone
 
@@ -12,7 +13,7 @@ router = APIRouter(prefix="/api/projects", tags=["project-dashboard"])
 def get_project_dashboard_summary(project_id: int, db: Session = Depends(get_db)):
     project = db.query(Project).filter(Project.id == project_id).first()
     if not project:
-        raise HTTPException(status_code=404, detail="Project not found")
+        raise app_error_from_http(status_code=404, detail="Project not found")
 
     # Extension-style summary: "anchor" + "health", not Procore business KPIs
     return {

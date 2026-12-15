@@ -14,6 +14,7 @@ import PanZoomContainer from "@/components/drawing-workspace/pan_zoom_container"
 import WorkspaceEmptyState from "@/components/drawing-workspace/workspace_empty_state";
 import { useDrawingMarkups } from "@/hooks/useDrawingMarkups";
 import { toast } from "@/hooks/use-toast";
+import { getErrorMessage } from "@/lib/errors";
 import { useDrawingOverlays } from "@/hooks/use-inspection-runs";
 import { useResizeObserver } from "@/hooks/use_resize_observer";
 import { toOverlayRegions } from "@/lib/drawing-overlays/inspection_overlay";
@@ -226,7 +227,7 @@ export default function DrawingViewer({
       } catch (err) {
         toast({
           title: "Could not dismiss alert",
-          description: err instanceof Error ? err.message : "Please try again.",
+          description: getErrorMessage(err, "Please try again."),
           variant: "destructive",
         });
       }
@@ -280,7 +281,7 @@ export default function DrawingViewer({
       ]);
     } catch (err) {
       setProcoreSyncError(
-        err instanceof Error ? err.message : "Failed to sync Procore inspections.",
+        getErrorMessage(err, "Failed to sync Procore inspections."),
       );
     } finally {
       setSyncingProcore(false);
@@ -377,7 +378,7 @@ export default function DrawingViewer({
         }
       } catch (err) {
         const message =
-          err instanceof Error ? err.message : "Could not erase the saved highlight.";
+          getErrorMessage(err, "Could not erase the saved highlight.");
         setEraseError(message);
         toast({
           title: "Erase failed",
@@ -435,9 +436,10 @@ export default function DrawingViewer({
         return false;
       } catch (err) {
         const message =
-          err instanceof Error
-            ? err.message
-            : "Could not save the highlight. Please check your connection and try again.";
+          getErrorMessage(
+            err,
+            "Could not save the highlight. Please check your connection and try again.",
+          );
         setSaveError(message);
         return false;
       } finally {
@@ -593,7 +595,7 @@ export default function DrawingViewer({
     event.stopPropagation();
   };
 
-  const activeHighlightError = eraseError ?? markupError;
+  const activeHighlightError = eraseError ?? (markupError ? getErrorMessage(markupError, "Could not load markups.") : null);
 
   const touchToolbar =
     touchInspection && !legacyPdfEmbed ? (
@@ -870,7 +872,11 @@ export default function DrawingViewer({
                 {INSPECTION_STATUSES.map((statusName) => <option key={statusName}>{statusName}</option>)}
               </select>
             </div>
-            {markupError ? <p role="alert" style={{ color: "#b00020" }}>{markupError}</p> : null}
+            {markupError ? (
+              <p role="alert" style={{ color: "#b00020" }}>
+                {getErrorMessage(markupError, "Could not load markups.")}
+              </p>
+            ) : null}
             <h3 style={{ margin: 0 }}>Inspection types</h3>
             <InspectionTypeFilter summary={summary} selected={visibleTypes} onChange={setSelectedTypes} />
             {selectedMarkup ? (

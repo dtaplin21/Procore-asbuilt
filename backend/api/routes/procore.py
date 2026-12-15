@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from api.dependencies import get_db, get_idempotency_key
@@ -7,7 +7,7 @@ from services.storage import StorageService
 from services.rfi_ingestion import ingest_rfis_for_project
 from models.schemas import RfiIngestionResponse
 from typing import Optional, cast
-from errors import ProcoreNotConnected
+from errors import AppError, app_error_from_http, ProcoreNotConnected
 from services.procore_connection_store import get_active_connection
 
 from services.idempotency import (
@@ -40,7 +40,7 @@ async def sync_procore(
             ttl_minutes=60,
         )
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise app_error_from_http(status_code=400, detail=str(e))
 
     if not should_execute:
         row_status = getattr(idem_row, "status", None)
@@ -48,7 +48,7 @@ async def sync_procore(
         if row_status == "completed":
             return cached_resp
         if row_status == "in_progress":
-            raise HTTPException(status_code=409, detail="Sync already in progress")
+            raise app_error_from_http(status_code=409, detail="Sync already in progress")
         if row_status == "failed":
             return cached_resp
 
@@ -90,7 +90,7 @@ async def ingest_project_rfis(
 
     project = storage.get_project(project_id)
     if project is None:
-        raise HTTPException(status_code=404, detail="Project not found")
+        raise app_error_from_http(status_code=404, detail="Project not found")
 
     records = await ingest_rfis_for_project(
         db,

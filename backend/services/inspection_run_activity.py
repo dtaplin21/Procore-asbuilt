@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from models.inspection_run import InspectionRun
 from models.models import JobQueue
 from services.inspection_matching_jobs import JOB_TYPE_INSPECTION_MATCH
+from errors import stored_failure
 from services.storage import StorageService
 
 RunActivity = str  # indexing | matching | investigating | stuck
@@ -86,7 +87,7 @@ def heal_stale_inspection_run(session: Session, run: InspectionRun) -> bool:
         int(run.id),
         "failed",
         completed_at=datetime.now(timezone.utc),
-        error_message=_STALE_RUN_MESSAGE,
+        error_message=stored_failure("JOB_FAILED", _STALE_RUN_MESSAGE),
     )
     return True
 

@@ -31,6 +31,7 @@ WARNING: Irreversible. Do not run against production unless you intend to wipe t
 from __future__ import annotations
 
 import argparse
+import logging
 import os
 import shutil
 import sys
@@ -99,7 +100,10 @@ def reset_data_sqlite(table_names: list[str]) -> None:
                 )
             )
     except Exception:
-        pass
+        logging.getLogger("qcqa").warning(
+            "sqlite_sequence_reset_skipped",
+            extra={"error_code": "SQLITE_SEQUENCE_RESET_SKIPPED"},
+        )
 
 
 def main() -> None:

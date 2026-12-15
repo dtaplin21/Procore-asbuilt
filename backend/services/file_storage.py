@@ -1,4 +1,5 @@
 from __future__ import annotations
+from errors import AppError, app_error, app_error_from_http
 
 import hashlib
 import os
@@ -6,7 +7,7 @@ import re
 from pathlib import Path
 from typing import Tuple
 from uuid import uuid4
-from fastapi import HTTPException, UploadFile
+from fastapi import UploadFile
 from fastapi import Request
 from fastapi.responses import FileResponse, Response
 
@@ -34,7 +35,7 @@ def sha256_bytes(data: bytes) -> str:
 def read_and_validate_upload(file: UploadFile, category: str) -> tuple[bytes, str, str]:
     """Read and validate upload file. Returns (contents, content_type, original_name)."""
     if file.content_type not in ALLOWED_CONTENT_TYPES:
-        raise HTTPException(status_code=400, detail="Unsupported file type")
+        raise app_error(415, "Unsupported file type", code="UPLOAD_TYPE_NOT_ALLOWED")
     size = 0
     contents = b""
     while True:
@@ -43,7 +44,7 @@ def read_and_validate_upload(file: UploadFile, category: str) -> tuple[bytes, st
             break
         size += len(chunk)
         if size > MAX_UPLOAD_SIZE:
-            raise HTTPException(status_code=413, detail="File too large")
+            raise app_error(413, "File too large", code="UPLOAD_TOO_LARGE")
         contents += chunk
     return contents, file.content_type, file.filename or "upload"
 
@@ -67,7 +68,7 @@ def save_upload_from_bytes(
 
         object_storage.upload_bytes(key, contents, content_type=content_type)
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to save upload: {str(e)}")
+        raise app_error_from_http(status_code=500, detail=f"Failed to save upload: {str(e)}")
     return key
 
 
@@ -85,7 +86,7 @@ def save_upload(file: UploadFile, project_id: int, category: str) -> Tuple[str, 
     """
 
     if file.content_type not in ALLOWED_CONTENT_TYPES:
-        raise HTTPException(status_code=400, detail="Unsupported file type")
+        raise app_error(415, "Unsupported file type", code="UPLOAD_TYPE_NOT_ALLOWED")
 
     # Check filesize by reading in chunks (can't rely solely on headers)
     size = 0
@@ -96,7 +97,7 @@ def save_upload(file: UploadFile, project_id: int, category: str) -> Tuple[str, 
             break
         size += len(chunk)
         if size > MAX_UPLOAD_SIZE:
-            raise HTTPException(status_code=413, detail="File too large")
+            raise app_error(413, "File too large", code="UPLOAD_TOO_LARGE")
         contents += chunk
 
     sanitized = _sanitize_filename(file.filename or "upload")
@@ -111,7 +112,7 @@ def save_upload(file: UploadFile, project_id: int, category: str) -> Tuple[str, 
 
         object_storage.upload_bytes(key, contents, content_type=file.content_type)
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to save upload: {str(e)}")
+        raise app_error_from_http(status_code=500, detail=f"Failed to save upload: {str(e)}")
 
     return key, file.content_type, file.filename or "upload"
 
@@ -122,7 +123,7 @@ def get_file_path(storage_key: str) -> Path:
     try:
         p.resolve().relative_to(BASE_UPLOAD_DIR.resolve())
     except Exception:
-        raise HTTPException(status_code=400, detail="Invalid storage key")
+        raise app_error(400, "Invalid storage key", code="UPLOAD_INVALID")
     from services import object_storage
 
     return object_storage.ensure_local_cached(storage_key, p)
@@ -142,7 +143,7 @@ def resolve_stored_file_path(storage_key: str | None) -> Path | None:
         return candidate if candidate.exists() else None
     try:
         path = get_file_path(storage_key)
-    except HTTPException:
+    except AppError:
         return None
     return path if path.exists() else None
 
@@ -198,7 +199,7 @@ def delete_file(storage_key: str) -> None:
     try:
         p.resolve().relative_to(BASE_UPLOAD_DIR.resolve())
     except Exception:
-        raise HTTPException(status_code=400, detail="Invalid storage key")
+        raise app_error(400, "Invalid storage key", code="UPLOAD_INVALID")
     if p.exists():
         p.unlink()
     from services import object_storage

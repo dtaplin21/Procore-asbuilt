@@ -17,6 +17,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ErrorState } from "@/components/error-state";
+import { getErrorMessage } from "@/lib/errors";
 import { useActiveProject } from "@/contexts/active_project_context";
 import {
   useDeleteInspectionRun,
@@ -55,6 +57,7 @@ export default function Inspections() {
     data: runsData,
     isLoading: runsLoading,
     isError: runsError,
+    error: runsErrorDetail,
   } = useInspectionRuns(
     selectedProjectId,
     { status: statusParam },
@@ -111,7 +114,7 @@ export default function Inspections() {
       onError: (error) => {
         toast({
           title: "Re-index failed",
-          description: error.message,
+          description: getErrorMessage(error),
           variant: "destructive",
         });
       },
@@ -130,7 +133,7 @@ export default function Inspections() {
       onError: (error) => {
         toast({
           title: "Re-match failed",
-          description: error.message,
+          description: getErrorMessage(error),
           variant: "destructive",
         });
       },
@@ -148,7 +151,7 @@ export default function Inspections() {
       onError: (error) => {
         toast({
           title: "Delete failed",
-          description: error.message,
+          description: getErrorMessage(error),
           variant: "destructive",
         });
       },
@@ -314,11 +317,7 @@ export default function Inspections() {
           ))}
         </div>
       ) : runsError ? (
-        <Card>
-          <CardContent className="py-8 text-center text-destructive">
-            Could not load inspection runs for this project.
-          </CardContent>
-        </Card>
+        <ErrorState title="Could not load inspection runs" error={runsErrorDetail} />
       ) : filteredRuns.length === 0 ? (
         <Card>
           <CardContent className="py-12 text-center text-muted-foreground">

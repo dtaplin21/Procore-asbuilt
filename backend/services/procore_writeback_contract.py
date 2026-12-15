@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from models.models import Company, InspectionResult
+from errors import public_error_message
 from services.storage import StorageService
 
 if TYPE_CHECKING:
@@ -392,7 +393,7 @@ def build_writeback_contract(
         completed_at=_ensure_utc(getattr(run, "completed_at", None)),
         created_at=_ensure_utc(getattr(run, "created_at", None)),
         updated_at=_ensure_utc(getattr(run, "updated_at", None)),
-        error_message=getattr(run, "error_message", None),
+        error_message=public_error_message(getattr(run, "error_message", None)),
     )
 
     master_drawing_ctx = MasterDrawingContext(

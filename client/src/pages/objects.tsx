@@ -61,6 +61,8 @@ import type { RenderableRegion } from "@/lib/drawing-regions/region_display";
 import { objectsPagePathWithParams } from "@/lib/objectsRoute";
 import { useActiveProject } from "@/contexts/active_project_context";
 import { toast } from "@/hooks/use-toast";
+import { ErrorState } from "@/components/error-state";
+import { getErrorMessage } from "@/lib/errors";
 import { replaceDashboardProjectIdInUrl } from "@/lib/active_project";
 import {
   setDrawingReturnPath,
@@ -130,6 +132,10 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
   useEffect(() => {
     if (activeProjectId == null) return;
     if (projectIdFromUrlRaw != null) return;
+    // React Router can lag a wouter navigation. The address bar is the source of
+    // truth for whether this page already has a project id.
+    const urlProjectId = new URLSearchParams(window.location.search).get("projectId");
+    if (urlProjectId) return;
     setProject(String(activeProjectId));
   }, [activeProjectId, projectIdFromUrlRaw, setProject]);
 
@@ -211,8 +217,7 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
           "Re-running OCR, regions, and index pipelines. Status updates below.",
       });
     } catch (error) {
-      const message =
-        error instanceof Error ? error.message : "Could not enqueue re-index";
+      const message = getErrorMessage(error, "Could not enqueue re-index");
       toast({
         variant: "destructive",
         title: "Re-index failed",
@@ -223,7 +228,7 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
     }
   }, [queryClient, selectedMasterDrawingId, selectedProjectId]);
 
-  const { data: objects, isLoading } = useQuery<DrawingObject[]>({
+  const { data: objects, isLoading, error: objectsError } = useQuery<DrawingObject[]>({
     queryKey: ["/api/objects"],
   });
 
@@ -239,7 +244,8 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
   const {
     data: overlays = [],
     isLoading: overlaysLoading,
-    isError: overlaysError,
+    isError: overlaysFailed,
+    error: overlaysError,
   } = useDrawingOverlays({
     projectId: overlayProjectId ?? undefined,
     drawingId: overlayDrawingId ?? undefined,
@@ -426,6 +432,13 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
               .
             </p>
           )}
+          {drawingsQuery.isError ? (
+            <ErrorState
+              title="Could not load drawings"
+              error={drawingsQuery.error}
+              fallback="Failed to load drawings for this project."
+            />
+          ) : null}
         </div>
         <div className="flex items-center gap-2">
           <Button
@@ -627,15 +640,11 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
                   <span className="text-sm">Loading drawing…</span>
                 </div>
               ) : masterWorkspaceQuery.isError ? (
-                <div className="flex min-h-[320px] flex-col items-center justify-center gap-2 p-6 text-center">
-                  <AlertTriangle className="h-8 w-8 text-destructive" />
-                  <p className="text-sm font-medium">Could not load drawing</p>
-                  <p className="text-sm text-muted-foreground">
-                    {masterWorkspaceQuery.error instanceof Error
-                      ? masterWorkspaceQuery.error.message
-                      : "Check the network tab or try another drawing."}
-                  </p>
-                </div>
+                <ErrorState
+                  title="Could not load drawing"
+                  error={masterWorkspaceQuery.error}
+                  fallback="Check the network tab or try another drawing."
+                />
               ) : isManagingRegions && masterWorkspaceQuery.data ? (
                 <RegionEditor
                   projectId={selectedProjectId!}
@@ -670,11 +679,12 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
                 </p>
               ) : null}
 
-              {overlaysError ? (
-                <p className="text-sm text-destructive">
-                  Could not load inspection overlays for this drawing. Try refreshing, or check the
-                  Inspections tab for upload status.
-                </p>
+              {overlaysFailed ? (
+                <ErrorState
+                  title="Could not load inspection overlays"
+                  error={overlaysError}
+                  fallback="Try refreshing, or check the Inspections tab for upload status."
+                />
               ) : null}
 
               {!isManagingRegions && selectedMasterDrawingId != null ? (
@@ -775,7 +785,13 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
       </Card>
 
       {/* Objects List/Grid */}
-      {isLoading ? (
+      {objectsError ? (
+        <ErrorState
+          title="Could not load objects"
+          error={objectsError}
+          fallback="Failed to load objects."
+        />
+      ) : isLoading ? (
         <div className={viewMode === "grid" 
           ? "grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"
           : "space-y-2"

@@ -2,7 +2,7 @@
 Procore Authentication Routes
 Handles OAuth flow and user authentication
 """
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
@@ -17,8 +17,11 @@ from services.procore_oauth import ProcoreOAuth
 from services.procore_client import ProcoreAPIClient
 from datetime import datetime
 from typing import Optional, cast
+import logging
 import secrets
-from errors import ProcoreNotConnected
+
+logger = logging.getLogger("qcqa")
+from errors import AppError, app_error, app_error_from_http, ProcoreNotConnected
 from models.models import Company
 from services.procore_connection_store import (
     get_active_connection,
@@ -69,10 +72,10 @@ async def procore_oauth_callback(
 
     # Verify state
     if state not in _oauth_states:
-        raise HTTPException(status_code=400, detail="Invalid state parameter")
+        raise app_error(400, "Invalid state parameter", code="PROCORE_OAUTH_STATE_INVALID")
 
     if error:
-        raise HTTPException(status_code=400, detail=f"OAuth error: {error}")
+        raise app_error(400, f"OAuth error: {error}", code="PROCORE_OAUTH_ERROR")
 
     # Exchange code -> token payload (does NOT store)
     token_payload = await oauth.exchange_code_for_tokens(code)
@@ -98,7 +101,10 @@ async def procore_oauth_callback(
                 procore_user_id=procore_user_id,
             )
         except Exception:
-            pass
+            logger.exception(
+                "procore_sync_enqueue_failed",
+                extra={"error_code": "PROCORE_SYNC_ENQUEUE_FAILED"},
+            )
 
     # Redirect to frontend (same origin as CORS / deployed SPA — config, not hardcoded)
     base = f"{settings.frontend_public_url.rstrip('/')}/settings"
@@ -127,7 +133,7 @@ async def refresh_procore_token(
             ttl_minutes=60,
         )
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise app_error_from_http(status_code=400, detail=str(e))
 
     if not should_execute:
         row_status = getattr(idem_row, "status", None)
@@ -135,7 +141,7 @@ async def refresh_procore_token(
         if row_status == "completed":
             return cached_resp
         if row_status == "in_progress":
-            raise HTTPException(status_code=409, detail="Refresh already in progress")
+            raise app_error(409, "Refresh already in progress", code="PROCORE_TOKEN_REFRESH_CONFLICT")
         if row_status == "failed":
             return cached_resp
 
@@ -185,13 +191,17 @@ async def get_procore_status(
         try:
             await oauth.refresh_token(user_id)  # refreshes + persists active row
             conn = get_active_connection(db, user_id)
-        except Exception as e:
+        except Exception:
+            logger.exception(
+                "procore_token_refresh_failed",
+                extra={"error_code": "PROCORE_TOKEN_REFRESH_FAILED"},
+            )
             return {
                 "connected": False,
                 "last_synced_at": None,
                 "sync_status": "error",
                 "projects_linked": 0,
-                "error_message": f"Token expired and refresh failed: {str(e)}",
+                "error_message": "Procore authorization expired. Reconnect your Procore account.",
                 "procore_user_id": cast(str, conn.procore_user_id) if conn else None,
                 "active_company_id": cast(int, conn.company_id) if conn else None,
                 "company_name": None,
@@ -293,7 +303,7 @@ async def select_active_company(
             ttl_minutes=60,
         )
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise app_error_from_http(status_code=400, detail=str(e))
 
     if not should_execute:
         row_status = getattr(idem_row, "status", None)
@@ -301,7 +311,7 @@ async def select_active_company(
         if row_status == "completed":
             return cached_resp
         if row_status == "in_progress":
-            raise HTTPException(status_code=409, detail="Company select already in progress")
+            raise app_error_from_http(status_code=409, detail="Company select already in progress")
         if row_status == "failed":
             return cached_resp
 
@@ -312,7 +322,7 @@ async def select_active_company(
             row_id=cast(int, idem_row.id),
             response_payload={"success": False, "error": "No Procore connection found for that company/user"},
         )
-        raise HTTPException(status_code=404, detail="No Procore connection found for that company/user")
+        raise app_error_from_http(status_code=404, detail="No Procore connection found for that company/user")
 
     set_active_company(db, user_id, company_id)
     db.commit()
@@ -325,7 +335,10 @@ async def select_active_company(
             procore_user_id=str(user_id),
         )
     except Exception:
-        pass
+        logger.exception(
+            "procore_sync_enqueue_failed",
+            extra={"error_code": "PROCORE_SYNC_ENQUEUE_FAILED"},
+        )
 
     response = {"success": True, "active_company_id": int(company_id)}
     finish_idempotent_operation(db, row_id=cast(int, idem_row.id), response_payload=response)
@@ -404,7 +417,7 @@ async def disconnect_procore(
             ttl_minutes=60,
         )
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise app_error_from_http(status_code=400, detail=str(e))
 
     if not should_execute:
         row_status = getattr(idem_row, "status", None)
@@ -412,7 +425,7 @@ async def disconnect_procore(
         if row_status == "completed":
             return cached_resp
         if row_status == "in_progress":
-            raise HTTPException(status_code=409, detail="Disconnect already in progress")
+            raise app_error_from_http(status_code=409, detail="Disconnect already in progress")
         if row_status == "failed":
             return cached_resp
 
@@ -424,7 +437,7 @@ async def disconnect_procore(
                 row_id=cast(int, idem_row.id),
                 response_payload={"success": False, "error": "No Procore connection found"},
             )
-            raise HTTPException(status_code=404, detail="No Procore connection found")
+            raise app_error_from_http(status_code=404, detail="No Procore connection found")
         company_id = cast(int, active.company_id)
 
     delete_connection(db, user_id, company_id)

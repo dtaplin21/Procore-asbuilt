@@ -3,7 +3,9 @@ import type { ProjectResponse } from "@shared/schema";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { toast } from "@/hooks/use-toast";
 import { createProject } from "@/lib/api/projects";
+import { getErrorMessage } from "@/lib/errors";
 
 type AddProjectDialogProps = {
   open: boolean;
@@ -46,7 +48,9 @@ export function AddProjectDialog({
       onOpenChange(false);
       onCreated(project);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not create the project.");
+      const message = getErrorMessage(err, "Could not create the project.");
+      setError(message);
+      toast({ title: "Could not create project", description: message, variant: "destructive" });
     } finally {
       setSaving(false);
     }

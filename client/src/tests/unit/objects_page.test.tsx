@@ -188,7 +188,16 @@ function installDefaultFetchMock(
       !url.includes("/reindex")
     ) {
       if (masterDrawing === "error") {
-        return jsonResponse({ detail: "Not found" }, 404);
+        return jsonResponse(
+          {
+            error: {
+              code: "NOT_FOUND",
+              message: "Not found",
+              request_id: "req-master-missing",
+            },
+          },
+          404,
+        );
       }
       return jsonResponse(masterDrawing);
     }

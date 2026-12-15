@@ -1,4 +1,5 @@
-import { apiUrl } from "@/lib/api/base_url";
+import { apiErrorFromResponse, apiFetch } from "@/lib/api/http";
+import { ApiError } from "@/lib/errors";
 import type { DrawingMarkup, MarkupSummaryRow, NewMarkup, Pt } from "../types/drawing_markup";
 
 export interface ApiOptions {
@@ -8,11 +9,7 @@ export interface ApiOptions {
   fetchImpl?: typeof fetch;
 }
 
-export class MarkupApiError extends Error {
-  constructor(public status: number, message: string) {
-    super(message);
-  }
-}
+export class MarkupApiError extends ApiError {}
 
 function resolveMarkupUrl(opts: ApiOptions, path: string): string {
   if (opts.baseUrl != null && opts.baseUrl !== "") {
@@ -23,24 +20,36 @@ function resolveMarkupUrl(opts: ApiOptions, path: string): string {
 }
 
 async function call<T>(opts: ApiOptions, path: string, init: RequestInit = {}): Promise<T> {
-  const f = opts.fetchImpl ?? fetch;
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (opts.userName) headers["X-Procore-User"] = opts.userName;
-  const res = await f(resolveMarkupUrl(opts, path), {
-    ...init,
-    credentials: init.credentials ?? "include",
-    headers: { ...headers, ...(init.headers as Record<string, string>) },
-  });
+  const res = await apiFetch(
+    resolveMarkupUrl(opts, path),
+    {
+      ...init,
+      headers: { ...headers, ...(init.headers as Record<string, string>) },
+    },
+    opts.fetchImpl ?? fetch,
+  );
   if (res.status === 204) return undefined as T;
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new MarkupApiError(res.status, typeof body?.detail === "string" ? body.detail : `HTTP ${res.status}`);
-  return body as T;
+  if (!res.ok) {
+    const err = await apiErrorFromResponse(res);
+    throw new MarkupApiError(err.message, {
+      status: err.status,
+      code: err.code,
+      details: err.details,
+      requestId: err.requestId,
+    });
+  }
+  return (await res.json()) as T;
 }
 
 async function callArray<T>(opts: ApiOptions, path: string, init?: RequestInit): Promise<T[]> {
   const body = await call<unknown>(opts, path, init);
   if (!Array.isArray(body)) {
-    throw new MarkupApiError(200, "Expected a JSON array from markup API");
+    throw new MarkupApiError("Expected a JSON array from markup API", {
+      status: 200,
+      code: "INVALID_RESPONSE",
+    });
   }
   return body as T[];
 }

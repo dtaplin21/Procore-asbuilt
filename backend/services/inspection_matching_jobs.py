@@ -15,6 +15,8 @@ from typing import Any, Optional, cast
 
 from sqlalchemy.orm import Session
 
+from errors import public_error_message, stored_failure
+
 from ai.agents.inspection_location_agent import InspectionLocationAgent
 from models.drawing_overlay import DrawingOverlay
 from models.inspection_run import InspectionRun
@@ -612,7 +614,8 @@ def finalize_inspection_run_for_job_failure(
     from database import SessionLocal
     from services.inspection_run_progress import fail_run_progress
 
-    fail_run_progress(run_id, error_message)
+    stored = stored_failure("JOB_FAILED", error_message)
+    fail_run_progress(run_id, public_error_message(stored) or "Job failed")
 
     db = SessionLocal()
     try:
@@ -620,7 +623,7 @@ def finalize_inspection_run_for_job_failure(
             db,
             inspection_run_id=run_id,
             match_status="no_match",
-            error_message=error_message,
+            error_message=stored,
         )
     finally:
         db.close()
@@ -656,16 +659,17 @@ def _finalize_inspection_run_after_index(
     storage = StorageService(session)
     now = datetime.now(timezone.utc)
     if error_message:
+        stored = stored_failure("JOB_FAILED", error_message)
         storage.update_inspection_run_status(
             inspection_run_id,
             "failed",
             completed_at=now,
-            error_message=error_message[:500],
+            error_message=stored,
         )
         if finish_progress:
             from services.inspection_run_progress import fail_run_progress
 
-            fail_run_progress(inspection_run_id, error_message)
+            fail_run_progress(inspection_run_id, public_error_message(stored) or "Job failed")
         return
     storage.update_inspection_run_status(
         inspection_run_id,
@@ -698,7 +702,7 @@ def _finalize_inspection_run_after_match(
             inspection_run_id,
             "failed",
             completed_at=now,
-            error_message=error_message[:500],
+            error_message=stored_failure("JOB_FAILED", error_message),
         )
         return
 

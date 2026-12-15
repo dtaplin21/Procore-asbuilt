@@ -39,7 +39,7 @@ def tesseract_is_available() -> bool:
         pytesseract.get_tesseract_version()
         return True
     except Exception:
-        pass
+        logger.warning("tesseract_version_check_failed", extra={"error_code": "OCR_TESSERACT_UNAVAILABLE"})
 
     try:
         from config import settings

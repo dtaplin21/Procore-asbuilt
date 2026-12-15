@@ -23,6 +23,7 @@ import {
 import { useInspectionRuns } from "@/hooks/use-inspection-runs";
 import { useProcoreWriteback } from "@/hooks/use-procore-writeback";
 import { useToast } from "@/hooks/use-toast";
+import { getErrorMessage } from "@/lib/errors";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import type { ProcoreWritebackResponse, ProjectListResponse } from "@shared/schema";
 import { AlertTriangle, Loader2, Upload } from "lucide-react";
@@ -106,7 +107,11 @@ export function ProcoreWritebackPanel({
         setIsPreviewOpen(true);
         setWritebackError(null);
       },
-      onError: (err) => setWritebackError(err.message),
+      onError: (err) => {
+        const message = getErrorMessage(err, "Writeback preview failed");
+        setWritebackError(message);
+        toast({ title: "Writeback preview failed", description: message, variant: "destructive" });
+      },
     });
   };
 
@@ -124,7 +129,11 @@ export function ProcoreWritebackPanel({
         toast({ title: "Written to Procore successfully" });
         onCommitSuccess?.();
       },
-      onError: (err) => setWritebackError(err.message),
+      onError: (err) => {
+        const message = getErrorMessage(err, "Writeback failed");
+        setWritebackError(message);
+        toast({ title: "Writeback failed", description: message, variant: "destructive" });
+      },
       onSettled: () => setCommitConfirmOpen(false),
     });
   };

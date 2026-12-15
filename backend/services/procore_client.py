@@ -7,6 +7,8 @@ from typing import Optional, Dict, Any, List, cast
 from datetime import datetime, timedelta
 from sqlalchemy.orm import Session
 import json
+import logging
+
 from errors import (
     ExternalServiceError,
     ProcoreAuthExpired,
@@ -16,6 +18,8 @@ from errors import (
 from models.models import Company
 from services.procore_connection_store import get_active_connection
 from config import procore_api_base_url
+
+logger = logging.getLogger("qcqa")
 
 class ProcoreAPIClient:
     """Main client for interacting with Procore REST API"""
@@ -106,11 +110,18 @@ class ProcoreAPIClient:
             status = e.response.status_code
             # Best-effort parse retry-after
             retry_after = None
+            retry_after_header = None
             try:
-                ra = e.response.headers.get("retry-after")
-                retry_after = int(ra) if ra is not None else None
+                raw_retry = e.response.headers.get("retry-after")
+                retry_after_header = raw_retry.strip() if raw_retry else None
+                retry_after = int(retry_after_header) if retry_after_header and retry_after_header.isdigit() else None
             except Exception:
+                logger.warning(
+                    "procore_retry_after_unparsed",
+                    extra={"error_code": "PROCORE_RETRY_AFTER_UNPARSED"},
+                )
                 retry_after = None
+                retry_after_header = None
 
             details = {
                 "upstream": "procore",
@@ -122,7 +133,11 @@ class ProcoreAPIClient:
             if status in (401, 403):
                 raise ProcoreAuthExpired(details=details) from e
             if status == 429:
-                raise ProcoreRateLimited(retry_after_seconds=retry_after, details=details) from e
+                raise ProcoreRateLimited(
+                    retry_after_seconds=retry_after,
+                    retry_after=retry_after_header,
+                    details=details,
+                ) from e
             if status >= 500:
                 raise ExternalServiceError(message="Procore service error", details=details) from e
 

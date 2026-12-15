@@ -32,6 +32,8 @@ import {
 } from "@/hooks/use-inspection-runs";
 import { useInspectionRunProgress } from "@/hooks/use-inspection-run-progress";
 import { toast } from "@/hooks/use-toast";
+import { ErrorState } from "@/components/error-state";
+import { getErrorMessage } from "@/lib/errors";
 import { fetchProjectEvidence, projectEvidenceQueryKey } from "@/lib/api/evidence";
 import { refreshInspectionWorkspaceQueries } from "@/lib/api/inspection_runs";
 import { formatOverlayListItem } from "@/lib/drawing-overlays/overlay_display";
@@ -69,7 +71,7 @@ export default function InspectionRunsPanel({
   const [selectedEvidenceId, setSelectedEvidenceId] = useState<number | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
 
-  const { data: runsData, isLoading: runsLoading, isError: runsError } =
+  const { data: runsData, isLoading: runsLoading, isError: runsError, error: runsErrorDetail } =
     useInspectionRuns(projectId, { masterDrawingId }, { refetchInterval: pollWhileInspectionRunsActive });
 
   const runs = runsData?.items ?? [];
@@ -185,7 +187,7 @@ export default function InspectionRunsPanel({
         onError: (error) => {
           toast({
             title: "Inspection failed",
-            description: error.message,
+            description: getErrorMessage(error),
             variant: "destructive",
           });
         },
@@ -244,7 +246,7 @@ export default function InspectionRunsPanel({
         });
       } catch (error) {
         const message =
-          error instanceof Error ? error.message : "Failed to upload inspection evidence";
+          getErrorMessage(error, "Failed to upload inspection evidence");
         setUploadError(message);
         void refreshInspectionWorkspaceQueries(
           queryClient,
@@ -276,7 +278,7 @@ export default function InspectionRunsPanel({
       onError: (error) => {
         toast({
           title: "Re-index failed",
-          description: error.message,
+          description: getErrorMessage(error),
           variant: "destructive",
         });
       },
@@ -299,7 +301,7 @@ export default function InspectionRunsPanel({
       onError: (error) => {
         toast({
           title: "Re-run failed",
-          description: error.message,
+          description: getErrorMessage(error),
           variant: "destructive",
         });
       },
@@ -325,7 +327,7 @@ export default function InspectionRunsPanel({
       onError: (error) => {
         toast({
           title: "Delete failed",
-          description: error.message,
+          description: getErrorMessage(error),
           variant: "destructive",
         });
       },
@@ -423,7 +425,7 @@ export default function InspectionRunsPanel({
           Loading inspection runs…
         </div>
       ) : runsError ? (
-        <p className="text-sm text-destructive">Could not load inspection runs.</p>
+        <ErrorState title="Could not load inspection runs" error={runsErrorDetail} />
       ) : runs.length === 0 ? (
         <p className="text-sm text-muted-foreground py-2">
           No inspection runs for this sheet yet. Upload evidence to create one.

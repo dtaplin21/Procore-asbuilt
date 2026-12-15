@@ -1,30 +1,19 @@
 import { QueryClient, QueryFunction } from "@tanstack/react-query";
 
-import { apiUrl } from "@/lib/api/base_url";
+import { apiErrorFromResponse, apiFetch, apiRequest as httpApiRequest, requestJson } from "@/lib/api/http";
+import { ApiError } from "@/lib/errors";
 import { signInThroughProcore } from "@/lib/procore_embed";
-
-async function throwIfResNotOk(res: Response) {
-  if (!res.ok) {
-    const text = (await res.text()) || res.statusText;
-    throw new Error(`${res.status}: ${text}`);
-  }
-}
+import { apiUrl } from "@/lib/api/base_url";
 
 export async function apiRequest(
   method: string,
   url: string,
   data?: unknown | undefined,
 ): Promise<Response> {
-  const resolved = url.startsWith("/api") ? apiUrl(url) : url;
-  const res = await fetch(resolved, {
-    method,
+  return httpApiRequest(method, url, {
     headers: data ? { "Content-Type": "application/json" } : {},
     body: data ? JSON.stringify(data) : undefined,
-    credentials: "include",
   });
-
-  await throwIfResNotOk(res);
-  return res;
 }
 
 type UnauthorizedBehavior = "returnNull" | "throw" | "redirectToProcore";
@@ -34,24 +23,46 @@ export const getQueryFn: <T>(options: {
   ({ on401: unauthorizedBehavior }) =>
   async ({ queryKey }) => {
     const path = queryKey.join("/") as string;
-    const url = path.startsWith("/api") ? apiUrl(path) : path;
-    const res = await fetch(url, {
-      credentials: "include",
-    });
+    const res = await apiFetch(path);
 
-    if (res.status === 401) {
-      if (unauthorizedBehavior === "returnNull") {
-        return null;
+    if (!res.ok) {
+      const error = await apiErrorFromResponse(res);
+      if (res.status === 401 && error.code !== "PROCORE_AUTH_EXPIRED") {
+        if (unauthorizedBehavior === "returnNull") {
+          return null;
+        }
+        if (unauthorizedBehavior === "redirectToProcore") {
+          void signInThroughProcore(apiUrl("/api/procore/oauth/authorize"));
+          throw new ApiError("Redirecting to Procore authentication", {
+            status: 401,
+            code: "UNAUTHENTICATED",
+            requestId: error.requestId,
+          });
+        }
       }
-      if (unauthorizedBehavior === "redirectToProcore") {
-        void signInThroughProcore(apiUrl("/api/procore/oauth/authorize"));
-        throw new Error("Redirecting to Procore authentication");
-      }
+      throw error;
     }
-
-    await throwIfResNotOk(res);
-    return await res.json();
+    try {
+      const data = (await res.json()) as T;
+      if (data == null) {
+        throw new ApiError("The server returned an unreadable response.", {
+          status: res.status,
+          code: "INVALID_RESPONSE",
+          requestId: res.headers.get("x-request-id") ?? undefined,
+        });
+      }
+      return data;
+    } catch (cause) {
+      if (cause instanceof ApiError) throw cause;
+      throw new ApiError("The server returned an unreadable response.", {
+        status: res.status,
+        code: "INVALID_RESPONSE",
+        requestId: res.headers.get("x-request-id") ?? undefined,
+      });
+    }
   };
+
+export { requestJson };
 
 export const queryClient = new QueryClient({
   defaultOptions: {

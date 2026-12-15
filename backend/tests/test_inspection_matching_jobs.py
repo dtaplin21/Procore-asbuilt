@@ -258,7 +258,10 @@ def test_index_only_investigation_errors_fail_the_run(mock_index, db: Session) -
     assert status == "no_match"
     db.refresh(run)
     assert run.status == "failed"
-    assert run.error_message == "link follow failed"
+    from errors import public_error_message
+
+    assert public_error_message(run.error_message) == "link follow failed"
+    assert '"code"' in (run.error_message or "")
 
 
 @patch("services.inspection_matching_jobs.InspectionLocationAgent")

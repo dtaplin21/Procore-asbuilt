@@ -13,6 +13,9 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { ErrorState } from "@/components/error-state";
+import { toast } from "@/hooks/use-toast";
+import { getErrorMessage } from "@/lib/errors";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -146,6 +149,13 @@ export function DeleteDrawingDialog({
       await onDeleteSuccess?.(deletedId);
       onOpenChange(false);
     },
+    onError: (error) => {
+      toast({
+        title: "Delete failed",
+        description: getErrorMessage(error, "Delete failed."),
+        variant: "destructive",
+      });
+    },
   });
 
   const summary = impactQuery.data;
@@ -216,7 +226,11 @@ export function DeleteDrawingDialog({
             {!impactQuery.isLoading && impactFailed ? (
               <div className="space-y-1">
                 <p>{STATIC_IMPACT_COPY}</p>
-                <p className="text-xs">Detailed counts could not be loaded.</p>
+                <ErrorState
+                  title="Could not load delete impact"
+                  error={impactQuery.error}
+                  fallback="Detailed counts could not be loaded."
+                />
               </div>
             ) : null}
 
@@ -275,9 +289,7 @@ export function DeleteDrawingDialog({
         </AlertDialogFooter>
         {deleteMutation.isError ? (
           <p className="text-sm text-red-600" data-testid="delete-drawing-error">
-            {deleteMutation.error instanceof Error
-              ? deleteMutation.error.message
-              : "Delete failed."}
+            {getErrorMessage(deleteMutation.error, "Delete failed.")}
           </p>
         ) : null}
       </AlertDialogContent>

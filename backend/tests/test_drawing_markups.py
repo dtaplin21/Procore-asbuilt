@@ -1,12 +1,16 @@
 import pytest
 from fastapi import FastAPI
+from fastapi.exceptions import RequestValidationError
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 import database
 from api.routes import drawing_markups as routes
+from errors import AppError
+from main import app_error_handler, http_exception_handler, request_validation_error_handler
 from models.drawing_markup import DrawingMarkup
 from models.models import Company, Drawing, Project
 from services import drawing_markups as svc
@@ -34,6 +38,9 @@ def client(monkeypatch):
     s.close()
     app = FastAPI()
     app.include_router(routes.router)
+    app.add_exception_handler(AppError, app_error_handler)
+    app.add_exception_handler(StarletteHTTPException, http_exception_handler)
+    app.add_exception_handler(RequestValidationError, request_validation_error_handler)
     return TestClient(app)
 
 

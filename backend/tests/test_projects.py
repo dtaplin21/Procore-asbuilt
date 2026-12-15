@@ -63,14 +63,18 @@ def test_job_user_is_created_when_database_has_none(db_session, project: Project
 def test_create_project_rejects_blank_name(client: TestClient) -> None:
     response = client.post("/api/projects", json={"name": "   "})
     assert response.status_code == 400
-    assert response.json()["detail"] == "Project name is required"
+    assert response.json()["error"]["message"] == "Project name is required"
+    assert response.json()["error"]["code"] == "BAD_REQUEST"
 
 
 def test_dashboard_summary_returns_404_when_missing(client: TestClient) -> None:
     # use a project id that is extremely unlikely to exist
     response = client.get("/api/projects/999999/dashboard/summary")
     assert response.status_code == 404
-    assert response.json() == {"detail": "Project not found"}
+    body = response.json()
+    assert body["error"]["code"] == "PROJECT_NOT_FOUND"
+    assert body["error"]["message"] == "Project not found"
+    assert body["error"]["request_id"]
 
 
 def test_dashboard_summary_includes_master_drawing_id(

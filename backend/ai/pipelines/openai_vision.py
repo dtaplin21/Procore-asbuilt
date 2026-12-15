@@ -96,6 +96,13 @@ def _vision_chat_completion(
             max_tokens=max_tokens,
         )
     except Exception as exc:
+        from observability.degraded import mark_degraded
+
+        mark_degraded(
+            "AI_DEGRADED",
+            "Vision model unavailable; using empty OCR text.",
+            {"reason": "OPENAI_VISION_FALLBACK"},
+        )
         logger.warning("openai_vision_chat_failed", extra={"error": str(exc)})
         return ""
 

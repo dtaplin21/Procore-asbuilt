@@ -1,6 +1,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useDrawingWorkspace } from "@/hooks/use_drawing_workspace";
+import { getErrorMessage } from "@/lib/errors";
 import type { DrawingWorkspaceDrawing } from "@/types/drawing_workspace";
 
 const mocks = vi.hoisted(() => ({
@@ -50,7 +51,7 @@ describe("useDrawingWorkspace", () => {
     );
 
     await waitFor(() => expect(result.current.workspaceLoading).toBe(false));
-    expect(result.current.workspaceError).toBe("Server error");
+    expect(getErrorMessage(result.current.workspaceError)).toBe("Server error");
 
     fetchMasterDrawing.mockResolvedValueOnce(baseDrawing);
     await act(async () => {

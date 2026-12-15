@@ -10,7 +10,7 @@ type UseDrawingWorkspaceArgs = {
 type UseDrawingWorkspaceResult = {
   masterDrawing: DrawingWorkspaceDrawing | null;
   workspaceLoading: boolean;
-  workspaceError: string | null;
+  workspaceError: unknown;
   reloadWorkspace: () => Promise<void>;
 };
 
@@ -20,7 +20,7 @@ export function useDrawingWorkspace({
 }: UseDrawingWorkspaceArgs): UseDrawingWorkspaceResult {
   const [masterDrawing, setMasterDrawing] = useState<DrawingWorkspaceDrawing | null>(null);
   const [workspaceLoading, setWorkspaceLoading] = useState(true);
-  const [workspaceError, setWorkspaceError] = useState<string | null>(null);
+  const [workspaceError, setWorkspaceError] = useState<unknown>(null);
 
   const workspaceRequestIdRef = useRef(0);
 
@@ -43,9 +43,7 @@ export function useDrawingWorkspace({
         return;
       }
 
-      setWorkspaceError(
-        error instanceof Error ? error.message : "Failed to load drawing workspace."
-      );
+      setWorkspaceError(error);
     } finally {
       if (requestId === workspaceRequestIdRef.current) {
         setWorkspaceLoading(false);
@@ -69,8 +67,8 @@ export function useDrawingWorkspace({
       try {
         const updated = await fetchMasterDrawing(projectId, drawingId);
         setMasterDrawing(updated);
-      } catch {
-        // Ignore poll errors; next poll will retry
+      } catch (error) {
+        console.warn("DRAWING_WORKSPACE_POLL_FAILED", error);
       }
     }, pollIntervalMs);
 

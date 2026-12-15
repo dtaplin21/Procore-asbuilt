@@ -14,14 +14,17 @@ import {
 const fetchMock = vi.fn();
 const invalidateOverlaysForRunMock = vi.fn();
 
-vi.mock("@/lib/api/http", () => ({
-  resolveFetchUrl: (url: string) => url,
-}));
-
 vi.mock("@/lib/api/overlays", () => ({
   invalidateOverlaysForRun: (...args: unknown[]) =>
     invalidateOverlaysForRunMock(...args),
 }));
+
+function jsonResponse(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
 
 function createWrapper() {
   const queryClient = new QueryClient({
@@ -62,14 +65,13 @@ describe("useInspectionMatchStatus", () => {
   });
 
   it("returns match status from the API", async () => {
-    fetchMock.mockResolvedValue({
-      ok: true,
-      json: async () => ({
+    fetchMock.mockResolvedValue(
+      jsonResponse({
         inspection_id: "357",
         match_status: "matched",
         bbox: { x: 0.1, y: 0.2, width: 0.3, height: 0.4 },
       }),
-    });
+    );
 
     const { result } = renderHook(() => useInspectionMatchStatus("357"), {
       wrapper: createWrapper(),
@@ -91,22 +93,20 @@ describe("useInspectionMatchStatus", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
 
     fetchMock
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({
+      .mockResolvedValueOnce(
+        jsonResponse({
           inspection_id: "357",
           match_status: "index_pending",
           bbox: null,
         }),
-      })
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
           inspection_id: "357",
           match_status: "matched",
           bbox: { x: 0.1, y: 0.2, width: 0.3, height: 0.4 },
         }),
-      });
+      );
 
     const { result } = renderHook(
       () =>
@@ -140,14 +140,15 @@ describe("useInspectionMatchStatus", () => {
   it("stops polling after the max attempt count", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
 
-    fetchMock.mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        inspection_id: "357",
-        match_status: "index_pending",
-        bbox: null,
-      }),
-    });
+    fetchMock.mockImplementation(() =>
+      Promise.resolve(
+        jsonResponse({
+          inspection_id: "357",
+          match_status: "index_pending",
+          bbox: null,
+        }),
+      ),
+    );
 
     renderHook(() => useInspectionMatchStatus("357"), {
       wrapper: createWrapper(),
@@ -171,10 +172,12 @@ describe("useInspectionMatchStatus", () => {
   });
 
   it("falls back to needs_review when the request fails", async () => {
-    fetchMock.mockResolvedValue({
-      ok: false,
-      json: async () => ({}),
-    });
+    fetchMock.mockResolvedValue(
+      jsonResponse(
+        { error: { code: "NOT_FOUND", message: "Missing", request_id: "req-1" } },
+        404,
+      ),
+    );
 
     const { result } = renderHook(() => useInspectionMatchStatus("357"), {
       wrapper: createWrapper(),
@@ -199,13 +202,21 @@ describe("fetchInspectionMatchStatus", () => {
   });
 
   it("throws when the API returns a non-ok response", async () => {
-    fetchMock.mockResolvedValue({
-      ok: false,
-      json: async () => ({}),
-    });
+    fetchMock.mockResolvedValue(
+      jsonResponse(
+        {
+          error: {
+            code: "NOT_FOUND",
+            message: "Inspection match status not found",
+            request_id: "req-match",
+          },
+        },
+        404,
+      ),
+    );
 
     await expect(fetchInspectionMatchStatus("357")).rejects.toThrow(
-      "Failed to fetch inspection match status",
+      "Inspection match status not found",
     );
   });
 });

@@ -1,8 +1,9 @@
 """Internal read of the stored master-drawing perception."""
 
 from __future__ import annotations
+from errors import AppError, app_error_from_http
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from api.dependencies import get_db
@@ -33,5 +34,5 @@ def get_master_perception(
         evidence_run_id=evidenceRunId,
     )
     if payload is None:
-        raise HTTPException(status_code=404, detail="Master drawing not found")
+        raise app_error_from_http(status_code=404, detail="Master drawing not found")
     return payload

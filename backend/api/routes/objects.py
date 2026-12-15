@@ -1,4 +1,5 @@
-from fastapi import APIRouter, Depends, HTTPException, Query
+from errors import AppError, app_error_from_http
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 from typing import List, Optional
 from database import get_db
@@ -19,6 +20,6 @@ async def get_object(object_id: str, db: Session = Depends(get_db)):
     storage = StorageService(db)
     obj = storage.get_object(object_id)
     if not obj:
-        raise HTTPException(status_code=404, detail="Object not found")
+        raise app_error_from_http(status_code=404, detail="Object not found")
     return obj
 

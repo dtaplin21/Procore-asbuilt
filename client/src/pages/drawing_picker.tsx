@@ -6,6 +6,7 @@ import type { DashboardSummaryResponse } from "@shared/schema";
 
 import type { ProjectDrawingCandidate, ProjectDrawingsResponse } from "@/types/drawing_workspace";
 import { UploadDrawingModal } from "@/components/drawing-workspace/UploadDrawingModal";
+import { ErrorState } from "@/components/error-state";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -111,7 +112,11 @@ export default function DrawingPickerPage() {
   if (loadError) {
     return (
       <div className="p-4">
-        <p className="text-sm text-red-600">Failed to load project or drawings.</p>
+        <ErrorState
+          title="Could not load project or drawings"
+          error={loadError}
+          fallback="Failed to load project or drawings."
+        />
         <Link href="/">
           <Button variant="outline" className="mt-4">
             Back to Dashboard

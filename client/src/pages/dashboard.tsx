@@ -27,7 +27,8 @@ import { useActiveProject } from "@/contexts/active_project_context";
 import { fetchProjectDashboardSummary } from "@/lib/api/projects";
 import { AddProjectDialog } from "@/components/projects/AddProjectDialog";
 import { formatInspectionCoverageKpi } from "@/lib/dashboard/inspection-coverage-kpi";
-import { resolveFetchUrl } from "@/lib/api/http";
+import { requestJson } from "@/lib/api/http";
+import { ErrorState } from "@/components/error-state";
 import { UploadDrawingModal } from "@/components/drawing-workspace/UploadDrawingModal";
 
 function readMasterDrawingIdFromSummary(
@@ -65,7 +66,11 @@ export default function Dashboard({ procoreConnection, procoreUserId, onProcoreS
     queryKey: ["/api/dashboard/stats"],
   });
 
-  const { data: projectsData, isLoading: projectsLoading } = useQuery<ProjectListResponse>({
+  const {
+    data: projectsData,
+    isLoading: projectsLoading,
+    error: projectsError,
+  } = useQuery<ProjectListResponse>({
     queryKey: ["/api/projects"],
   });
 
@@ -82,21 +87,18 @@ export default function Dashboard({ procoreConnection, procoreUserId, onProcoreS
         throw new Error("No project selected");
       }
 
-      const res = await fetch(
-        resolveFetchUrl(`/api/projects/${selectedProjectId}/jobs?status=active`),
-        { credentials: "include" }
+      return requestJson<JobListResponse>(
+        `/api/projects/${selectedProjectId}/jobs?status=active`,
       );
-
-      if (!res.ok) {
-        throw new Error("Failed to load project jobs");
-      }
-
-      return res.json();
     },
     enabled: !!selectedProjectId,
   });
 
-  const { data: projectSummary, isLoading: projectSummaryLoading } = useQuery<DashboardSummary>({
+  const {
+    data: projectSummary,
+    isLoading: projectSummaryLoading,
+    error: projectSummaryError,
+  } = useQuery<DashboardSummary>({
     queryKey: ["project-dashboard-summary", selectedProjectId, null, procoreUserId ?? null],
     queryFn: () =>
       fetchProjectDashboardSummary(Number(selectedProjectId), {
@@ -213,7 +215,14 @@ export default function Dashboard({ procoreConnection, procoreUserId, onProcoreS
               ) : null}
             </div>
           )}
-          {!projectsLoading && projects.length === 0 ? (
+          {projectsError ? (
+            <ErrorState
+              title="Could not load projects"
+              error={projectsError}
+              fallback="Failed to load projects."
+            />
+          ) : null}
+          {!projectsLoading && !projectsError && projects.length === 0 ? (
             <p className="text-sm text-muted-foreground mt-1" data-testid="dashboard-no-projects">
               Add a project to get started. It stays empty until you import a master drawing and inspection documents.
             </p>
@@ -268,7 +277,15 @@ export default function Dashboard({ procoreConnection, procoreUserId, onProcoreS
         </div>
       </div>
 
-      {selectedProjectId && (
+      {selectedProjectId && projectSummaryError ? (
+        <ErrorState
+          title="Could not load project summary"
+          error={projectSummaryError}
+          fallback="Failed to load project summary."
+        />
+      ) : null}
+
+      {selectedProjectId && !projectSummaryError && (
         projectSummaryLoading ? (
           <div className="space-y-4">
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
@@ -329,11 +346,13 @@ export default function Dashboard({ procoreConnection, procoreUserId, onProcoreS
 
         {!selectedProjectId ? (
           <div>Add a project to view active jobs.</div>
+        ) : jobsError ? (
+          <ErrorState title="Could not load jobs" error={jobsError} fallback="Failed to load jobs" />
         ) : (
           <JobQueueList
             jobs={projectJobs?.jobs ?? []}
             isLoading={jobsLoading}
-            error={jobsError ? "Failed to load jobs" : null}
+            error={null}
           />
         )}
       </div>

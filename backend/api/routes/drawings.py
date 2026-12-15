@@ -1,6 +1,7 @@
+from errors import AppError, app_error, app_error_from_http
 from typing import List, Optional, cast
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Query, UploadFile
 from sqlalchemy.orm import Session
 
 from api.dependencies import get_db, get_idempotency_key
@@ -58,7 +59,7 @@ async def upload_drawing(
     Upload a drawing file and persist metadata. Every upload becomes the project master sheet.
     """
     if not file.filename:
-        raise HTTPException(status_code=400, detail="Missing filename")
+        raise app_error(400, "Missing filename", code="UPLOAD_INVALID")
 
     file_bytes, content_type, original_name = read_and_validate_upload(file, category="drawings")
     checksum = sha256_bytes(file_bytes)
@@ -80,7 +81,7 @@ async def upload_drawing(
             ttl_minutes=60,
         )
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise app_error_from_http(status_code=400, detail=str(e))
 
     if not should_execute:
         row_status = getattr(idem_row, "status", None)
@@ -88,7 +89,7 @@ async def upload_drawing(
         if row_status == "completed" and cached_resp:
             return DrawingResponse(**cached_resp)
         if row_status == "in_progress":
-            raise HTTPException(status_code=409, detail="Request already in progress")
+            raise app_error_from_http(status_code=409, detail="Request already in progress")
         if row_status == "failed" and cached_resp:
             return DrawingResponse(**cached_resp)
 
@@ -136,10 +137,10 @@ def list_drawings(
     service = DrawingService(db)
     try:
         return service.list_project_drawings(project_id=project_id)
-    except HTTPException:
+    except AppError:
         raise
     except Exception as e:
-        raise HTTPException(
+        raise app_error_from_http(
             status_code=500,
             detail=f"Failed to load project drawings: {str(e)}",
         )
@@ -158,7 +159,7 @@ def get_drawing(
     service = StorageService(db)
     drawing = service.get_drawing(project_id, drawing_id)
     if not drawing:
-        raise HTTPException(status_code=404, detail="Drawing not found")
+        raise app_error_from_http(status_code=404, detail="Drawing not found")
     return DrawingResponse.model_validate(drawing)
 
 
@@ -175,7 +176,7 @@ def get_drawing_index_status(
     service = StorageService(db)
     drawing = service.get_drawing(project_id, drawing_id)
     if not drawing:
-        raise HTTPException(status_code=404, detail="Drawing not found")
+        raise app_error_from_http(status_code=404, detail="Drawing not found")
     return drawing_index_status_response(drawing)
 
 
@@ -190,15 +191,15 @@ def reindex_drawing(
 ) -> DrawingReindexResponse:
     """Enqueue a manual re-index after legend updates or failed runs."""
     if not settings.drawing_index_enabled:
-        raise HTTPException(status_code=400, detail="Drawing index is disabled")
+        raise app_error_from_http(status_code=400, detail="Drawing index is disabled")
 
     service = StorageService(db)
     drawing = service.get_drawing(project_id, drawing_id)
     if not drawing:
-        raise HTTPException(status_code=404, detail="Drawing not found")
+        raise app_error_from_http(status_code=404, detail="Drawing not found")
 
     if cast(str, drawing.processing_status) != "ready":
-        raise HTTPException(
+        raise app_error_from_http(
             status_code=409,
             detail="Drawing render is not ready; wait for processing to finish",
         )
@@ -229,7 +230,7 @@ def list_drawing_text_elements_route(
     service = StorageService(db)
     drawing = service.get_drawing(project_id, drawing_id)
     if not drawing:
-        raise HTTPException(status_code=404, detail="Drawing not found")
+        raise app_error_from_http(status_code=404, detail="Drawing not found")
 
     items, total = list_drawing_text_elements(
         db,
@@ -260,7 +261,7 @@ def list_drawing_survey_points_route(
     service = StorageService(db)
     drawing = service.get_drawing(project_id, drawing_id)
     if not drawing:
-        raise HTTPException(status_code=404, detail="Drawing not found")
+        raise app_error_from_http(status_code=404, detail="Drawing not found")
 
     items, total = list_drawing_survey_points(
         db,
@@ -294,7 +295,7 @@ def get_drawing_evidence_context(
     retrieval = EvidenceRetrievalService(db)
     result = retrieval.get_context_for_drawing(project_id, drawing_id, limit=limit)
     if result is None:
-        raise HTTPException(status_code=404, detail="Drawing not found")
+        raise app_error_from_http(status_code=404, detail="Drawing not found")
 
     drawing_response = DrawingResponse.model_validate(result.drawing).model_copy(
         update={
@@ -339,15 +340,15 @@ def download_drawing_file(
     service = StorageService(db)
     drawing = service.get_drawing(project_id, drawing_id)
     if not drawing:
-        raise HTTPException(status_code=404, detail="Drawing not found")
+        raise app_error_from_http(status_code=404, detail="Drawing not found")
 
     storage_key = cast(Optional[str], drawing.storage_key)
     if not storage_key:
-        raise HTTPException(status_code=404, detail="File not available")
+        raise app_error_from_http(status_code=404, detail="File not available")
 
     path = get_file_path(storage_key)
     if not path.exists():
-        raise HTTPException(status_code=404, detail="File missing on disk")
+        raise app_error_from_http(status_code=404, detail="File missing on disk")
 
     content_type = cast(Optional[str], drawing.content_type) or "application/octet-stream"
     name = cast(str, drawing.name)
@@ -377,7 +378,7 @@ def list_drawing_overlays(
     service = StorageService(db)
     drawing = service.get_drawing(project_id, drawing_id)
     if not drawing:
-        raise HTTPException(status_code=404, detail="Drawing not found")
+        raise app_error_from_http(status_code=404, detail="Drawing not found")
 
     overlays = service.list_drawing_overlays(
         master_drawing_id=drawing_id,

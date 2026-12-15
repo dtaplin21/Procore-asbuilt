@@ -3,6 +3,7 @@ import { VocabCategory, VOCABULARY } from "@shared/inspection_vocabulary";
 import { useDrawingMarkups } from "../hooks/useDrawingMarkups";
 import type { ApiOptions } from "../lib/markup_api";
 import type { MarkupKind, MarkupTool, Pt } from "../types/drawing_markup";
+import { ErrorState } from "@/components/error-state";
 import { InspectionTypeFilter } from "./InspectionTypeFilter";
 import { MarkupLayer } from "./MarkupLayer";
 
@@ -58,7 +59,9 @@ export function MarkupWorkspace({ drawingId, page = 1, pageImageUrl, pageAspect,
             {INSPECTION_STATUSES.map((s) => <option key={s}>{s}</option>)}
           </select>
         </div>
-        {error && <p role="alert" style={{ color: "#b00020" }}>{error}</p>}
+        {error ? (
+          <ErrorState title="Could not load markups" error={error} fallback="Could not load markups." />
+        ) : null}
         <div style={{ position: "relative", width: "100%", aspectRatio: String(pageAspect ?? naturalAspect ?? 1.4) }}>
           <img src={pageImageUrl} alt="Contract drawing" draggable={false}
             onLoad={(e) => { const { naturalWidth: w, naturalHeight: h } = e.currentTarget; if (w > 0 && h > 0) setNaturalAspect(w / h); }}

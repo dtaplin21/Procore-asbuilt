@@ -84,4 +84,6 @@ def test_delete_drawing_removes_row_evidence_links_and_clears_master(
 
     again = client.delete(f"/api/projects/{pid}/drawings/{mid}")
     assert again.status_code == 404
-    assert again.json() == {"detail": "Drawing not found"}
+    body = again.json()
+    assert body["error"]["code"] == "DRAWING_NOT_FOUND"
+    assert body["error"]["message"] == "Drawing not found"

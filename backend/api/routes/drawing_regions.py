@@ -11,10 +11,11 @@ PKs, normalized geometry JSON (see models.schemas.DrawingRegionCreate).
 """
 
 from __future__ import annotations
+from errors import AppError, app_error_from_http
 
 from typing import List, cast
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from api.dependencies import get_db, get_idempotency_key
@@ -47,16 +48,16 @@ def _ensure_master_drawing_in_project(
     """
     drawing = storage.get_drawing(project_id, master_drawing_id)
     if drawing is None:
-        raise HTTPException(
+        raise app_error_from_http(
             status_code=404,
             detail=f"Drawing {master_drawing_id} not found in project",
         )
     project = storage.get_project(project_id)
     if project is None:
-        raise HTTPException(status_code=404, detail="Project not found")
+        raise app_error_from_http(status_code=404, detail="Project not found")
     canonical_id = getattr(project, "master_drawing_id", None)
     if canonical_id is not None and int(canonical_id) != int(master_drawing_id):
-        raise HTTPException(
+        raise app_error_from_http(
             status_code=409,
             detail=(
                 f"Drawing {master_drawing_id} is not this project's canonical master; "
@@ -140,7 +141,7 @@ def create_drawing_region(
             ttl_minutes=60,
         )
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise app_error_from_http(status_code=400, detail=str(e))
 
     if not should_execute:
         row_status = getattr(idem_row, "status", None)
@@ -148,7 +149,7 @@ def create_drawing_region(
         if row_status == "completed" and cached_resp:
             return DrawingRegionResponse(**cached_resp)
         if row_status == "in_progress":
-            raise HTTPException(status_code=409, detail="Request already in progress")
+            raise app_error_from_http(status_code=409, detail="Request already in progress")
         if row_status == "failed" and cached_resp:
             return DrawingRegionResponse(**cached_resp)
 
@@ -166,7 +167,7 @@ def create_drawing_region(
             location_tags=body.location_tags,
         )
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise app_error_from_http(status_code=400, detail=str(e))
 
     response = DrawingRegionResponse.model_validate(region)
     finish_idempotent_operation(
@@ -214,7 +215,7 @@ def update_drawing_region(
     if not updates:
         existing = storage.get_drawing_region(master_drawing_id, region_id)
         if existing is None:
-            raise HTTPException(status_code=404, detail="Drawing region not found")
+            raise app_error_from_http(status_code=404, detail="Drawing region not found")
         return DrawingRegionResponse.model_validate(existing)
 
     try:
@@ -231,10 +232,10 @@ def update_drawing_region(
             location_tags=updates.get("location_tags"),
         )
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise app_error_from_http(status_code=400, detail=str(e))
 
     if region is None:
-        raise HTTPException(status_code=404, detail="Drawing region not found")
+        raise app_error_from_http(status_code=404, detail="Drawing region not found")
     return DrawingRegionResponse.model_validate(region)
 
 
@@ -254,4 +255,4 @@ def delete_drawing_region(
 
     deleted = storage.delete_drawing_region(master_drawing_id, region_id)
     if not deleted:
-        raise HTTPException(status_code=404, detail="Drawing region not found")
+        raise app_error_from_http(status_code=404, detail="Drawing region not found")

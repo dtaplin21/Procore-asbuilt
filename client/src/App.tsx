@@ -24,6 +24,10 @@ import NotFound from "@/pages/not-found";
 import type { ProcoreConnection } from "@shared/schema";
 
 import { apiUrl } from "@/lib/api/base_url";
+import { apiRequest, requestJson } from "@/lib/api/http";
+import { getErrorMessage } from "@/lib/errors";
+import { ErrorBoundary } from "@/components/error-boundary";
+import { toast } from "@/hooks/use-toast";
 import { isEmbedded, notifySignInDone, signInThroughProcore } from "@/lib/procore_embed";
 
 type ProcoreStatusResponse = {
@@ -104,13 +108,9 @@ function App() {
   const [activeCompanyId, setActiveCompanyId] = useState<number | null>(null);
 
   async function loadProcoreStatus(userId: string) {
-    const res = await fetch(
-      apiUrl(`/api/procore/status?user_id=${encodeURIComponent(userId)}`),
-      {
-        credentials: "include",
-      }
+    const status = await requestJson<ProcoreStatusResponse>(
+      `/api/procore/status?user_id=${encodeURIComponent(userId)}`,
     );
-    const status = await res.json();
 
     setProcoreUserId(status.procore_user_id ?? null);
     setActiveCompanyId(status.active_company_id ?? null);
@@ -172,10 +172,7 @@ function App() {
 
     const qs = new URLSearchParams({ user_id: procoreUserId });
     if (activeCompanyId) qs.set("company_id", String(activeCompanyId));
-    await fetch(apiUrl(`/api/procore/disconnect?${qs.toString()}`), {
-      method: "POST",
-      credentials: "include",
-    });
+    await apiRequest("POST", `/api/procore/disconnect?${qs.toString()}`);
 
     window.localStorage.removeItem(PROCORE_USER_ID_STORAGE_KEY);
     setProcoreUserId(null);
@@ -196,21 +193,19 @@ function App() {
 
     setProcoreConnection((prev) => ({ ...prev, syncStatus: "syncing" }));
     try {
-      await fetch(
-        apiUrl(`/api/procore/sync?user_id=${encodeURIComponent(procoreUserId)}`),
-        {
-          method: "POST",
-          credentials: "include",
-        }
+      await apiRequest(
+        "POST",
+        `/api/procore/sync?user_id=${encodeURIComponent(procoreUserId)}`,
       );
       await loadProcoreStatus(procoreUserId);
     } catch (e) {
-      const msg = e instanceof Error ? e.message : "Sync failed";
+      const msg = getErrorMessage(e, "Sync failed");
       setProcoreConnection((prev) => ({
         ...prev,
         syncStatus: "error",
         errorMessage: msg,
       }));
+      toast({ title: "Sync failed", description: msg, variant: "destructive" });
     }
   };
 
@@ -260,6 +255,7 @@ function App() {
                       className="flex-1 overflow-auto bg-muted/30"
                       style={touchLayout ? { paddingBottom: "calc(4.5rem + env(safe-area-inset-bottom))" } : undefined}
                     >
+                      <ErrorBoundary>
                       <Router 
                         procoreConnection={procoreConnection}
                         onProcoreSync={handleProcoreSync}
@@ -270,6 +266,7 @@ function App() {
                         onRefreshProcoreStatus={refreshProcoreStatus}
                         onInvalidateCompanyScopedData={invalidateCompanyScopedData}
                       />
+                      </ErrorBoundary>
                     </main>
                     {touchLayout ? <TouchTabBar /> : null}
                   </div>

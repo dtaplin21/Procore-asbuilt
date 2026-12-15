@@ -16,6 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from database import SessionLocal
+from errors import structured_job_error
 from models.models import JobQueue
 from observability.logging_config import configure_logging
 from observability.workflow_logging import log_job_status_transition
@@ -156,11 +157,12 @@ async def process_one_job() -> bool:
             logger.info("Job %s completed", job_id)
         except Exception as exc:
             previous_status = cast(str | None, job.status)
+            stored_error = structured_job_error(exc)
             if job_type == JOB_TYPE_INSPECTION_MATCH:
                 input_data = cast(dict[str, Any] | None, job.input_data)
                 if input_data:
-                    finalize_inspection_run_for_job_failure(input_data, str(exc))
-            _mark_job_failed(db, job_id, str(exc))
+                    finalize_inspection_run_for_job_failure(input_data, stored_error)
+            _mark_job_failed(db, job_id, stored_error)
             log_job_status_transition(
                 project_id=cast(int, job.project_id),
                 job_id=job_id,

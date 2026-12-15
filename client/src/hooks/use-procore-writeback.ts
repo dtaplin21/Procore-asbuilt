@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { ProcoreWritebackResponse } from "@shared/schema";
 
-import { resolveFetchUrl } from "@/lib/api/http";
+import { requestJson } from "@/lib/api/http";
 
 type WritebackParams = {
   projectId: number | null;
@@ -18,32 +18,17 @@ async function fetchWriteback(
   procoreUserId: string,
   body: WritebackBody
 ): Promise<ProcoreWritebackResponse> {
-  const url = resolveFetchUrl(
-    `/api/projects/${projectId}/procore/writeback?user_id=${encodeURIComponent(procoreUserId)}`
-  );
-  const res = await fetch(url, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "Idempotency-Key": crypto.randomUUID(),
+  return requestJson<ProcoreWritebackResponse>(
+    `/api/projects/${projectId}/procore/writeback?user_id=${encodeURIComponent(procoreUserId)}`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Idempotency-Key": crypto.randomUUID(),
+      },
+      body: JSON.stringify(body),
     },
-    credentials: "include",
-    body: JSON.stringify(body),
-  });
-
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    const detail = err.detail;
-    const message =
-      typeof detail === "string"
-        ? detail
-        : Array.isArray(detail)
-          ? detail.map((e: { msg?: string }) => e?.msg ?? JSON.stringify(e)).join("; ")
-          : "Procore writeback failed";
-    throw new Error(message);
-  }
-
-  return res.json();
+  );
 }
 
 function invalidateAfterWriteback(

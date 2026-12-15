@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { resolveFetchUrl } from "@/lib/api/http";
+import { requestJson } from "@/lib/api/http";
 import { invalidateOverlaysForRun } from "@/lib/api/overlays";
 
 export const MATCH_STATUS_POLL_INTERVAL_MS = 2000;
@@ -50,15 +50,7 @@ export function inspectionMatchStatusQueryKey(evidenceId: string) {
 export async function fetchInspectionMatchStatus(
   evidenceId: string,
 ): Promise<MatchStatusResponse> {
-  const response = await fetch(resolveFetchUrl(buildInspectionMatchStatusUrl(evidenceId)), {
-    credentials: "include",
-  });
-
-  if (!response.ok) {
-    throw new Error("Failed to fetch inspection match status");
-  }
-
-  return response.json() as Promise<MatchStatusResponse>;
+  return requestJson<MatchStatusResponse>(buildInspectionMatchStatusUrl(evidenceId));
 }
 
 export function useInspectionMatchStatus(

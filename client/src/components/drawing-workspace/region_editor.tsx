@@ -8,6 +8,10 @@
 
 import { useState } from "react";
 
+import { ErrorState } from "@/components/error-state";
+import { toast } from "@/hooks/use-toast";
+import { getErrorMessage } from "@/lib/errors";
+
 import {
   RegionDrawCanvas,
   type DrawTool,
@@ -76,6 +80,13 @@ export function RegionEditor({
     if (!pendingDraw) return;
     createRegion.mutate(toCreateInput(pendingDraw, values), {
       onSuccess: () => setPendingDraw(null),
+      onError: (error) => {
+        toast({
+          title: "Could not save region",
+          description: getErrorMessage(error, "Could not save region"),
+          variant: "destructive",
+        });
+      },
     });
   }
 
@@ -137,7 +148,7 @@ export function RegionEditor({
 
         {createRegion.isError && (
           <p role="alert" style={{ color: "#DC2626" }}>
-            Could not save region: {createRegion.error.message}
+            Could not save region: {getErrorMessage(createRegion.error)}
           </p>
         )}
       </div>
@@ -145,6 +156,13 @@ export function RegionEditor({
       <div style={{ minWidth: 240 }}>
         <h3>Existing regions ({regionsQuery.data?.length ?? 0})</h3>
         {regionsQuery.isLoading && <p>Loading…</p>}
+        {regionsQuery.isError ? (
+          <ErrorState
+            title="Could not load regions"
+            error={regionsQuery.error}
+            fallback="Could not load regions."
+          />
+        ) : null}
         <ul data-testid="region-editor-existing-list" style={{ listStyle: "none", padding: 0 }}>
           {regionsQuery.data?.map((region) => (
             <li
@@ -172,7 +190,17 @@ export function RegionEditor({
               </span>
               <button
                 type="button"
-                onClick={() => deleteRegion.mutate(region.id)}
+                onClick={() =>
+                  deleteRegion.mutate(region.id, {
+                    onError: (error) => {
+                      toast({
+                        title: "Could not delete region",
+                        description: getErrorMessage(error, "Could not delete region"),
+                        variant: "destructive",
+                      });
+                    },
+                  })
+                }
                 data-testid={`region-editor-delete-${region.id}`}
               >
                 Delete

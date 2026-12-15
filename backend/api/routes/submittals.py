@@ -1,4 +1,5 @@
-from fastapi import APIRouter, Depends, HTTPException, Query
+from errors import AppError, app_error_from_http
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 from typing import Any, Dict, List, Optional
 from database import get_db
@@ -23,7 +24,7 @@ async def get_submittal(submittal_id: str, db: Session = Depends(get_db)):
     storage = StorageService(db)
     submittal = storage.get_submittal(submittal_id)
     if not submittal:
-        raise HTTPException(status_code=404, detail="Submittal not found")
+        raise app_error_from_http(status_code=404, detail="Submittal not found")
     return submittal
 
 @router.post("", status_code=201)
@@ -40,6 +41,6 @@ async def update_submittal(
     storage = StorageService(db)
     submittal = storage.update_submittal(submittal_id, updates)
     if not submittal:
-        raise HTTPException(status_code=404, detail="Submittal not found")
+        raise app_error_from_http(status_code=404, detail="Submittal not found")
     return submittal
 

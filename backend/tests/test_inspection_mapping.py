@@ -238,7 +238,10 @@ def test_run_inspection_mapping_master_drawing_not_found(
     assert ctx.get("error") == "Master drawing not found"
     db.refresh(run)
     assert getattr(run, "status", None) == "failed"
-    assert getattr(run, "error_message", None) == "Master drawing not found"
+    from errors import public_error_message
+
+    assert public_error_message(getattr(run, "error_message", None)) == "Master drawing not found"
+    assert '"code"' in str(getattr(run, "error_message", "") or "")
 
 
 @patch("ai.pipelines.inspection_mapping._extract_outcomes_llm")

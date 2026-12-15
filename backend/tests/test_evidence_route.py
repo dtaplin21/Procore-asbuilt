@@ -225,7 +225,7 @@ class TestEvidenceUploadHappyPath:
 
 
 class TestEvidenceUploadValidation:
-    def test_unsupported_file_type_returns_400(
+    def test_unsupported_file_type_returns_415(
         self,
         client: TestClient,
         evidence_upload_setup,
@@ -242,7 +242,8 @@ class TestEvidenceUploadValidation:
                 )
             },
         )
-        assert response.status_code == 400
+        assert response.status_code == 415
+        assert response.json()["error"]["code"] == "UPLOAD_TYPE_NOT_ALLOWED"
 
     def test_empty_file_returns_400(
         self,
@@ -256,6 +257,7 @@ class TestEvidenceUploadValidation:
             files={"file": ("report.pdf", BytesIO(b""), "application/pdf")},
         )
         assert response.status_code == 400
+        assert response.json()["error"]["code"] == "UPLOAD_INVALID"
 
         db_session.refresh(run)
         assert run.status == "failed"

@@ -1,6 +1,6 @@
+from errors import AppError, app_error_from_http
 from typing import cast
 
-from fastapi import HTTPException
 
 from models.schemas import DrawingSummary
 from services.drawing_workspace import drawing_file_api_path
@@ -27,7 +27,7 @@ class DrawingService:
     def list_project_drawings(self, project_id: int):
         project = self.storage.get_project(project_id)
         if not project:
-            raise HTTPException(status_code=404, detail=f"Project {project_id} not found")
+            raise app_error_from_http(status_code=404, detail=f"Project {project_id} not found")
 
         drawings = self.storage.list_drawings_by_project(project_id)
 

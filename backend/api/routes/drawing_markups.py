@@ -1,11 +1,12 @@
 """Routes for contract-drawing markups. Mount with ``app.include_router(drawing_markups.router)``."""
 
 from __future__ import annotations
+from errors import AppError, app_error_from_http
 
 from datetime import datetime
 from typing import Any
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, Query
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
@@ -66,7 +67,7 @@ class MarkupOut(BaseModel):
 
 def _drawing_or_404(db: Session, drawing_id: int) -> None:
     if db.get(Drawing, drawing_id) is None:
-        raise HTTPException(404, f"drawing {drawing_id} not found")
+        raise app_error_from_http(404, f"drawing {drawing_id} not found")
 
 
 @router.get("/api/drawings/{drawing_id}/markups", response_model=list[MarkupOut])
@@ -81,7 +82,7 @@ def list_markups(
     try:
         return svc.list_markups(db, drawing_id, page=page, inspection_type=inspection_type, status=status)
     except svc.MarkupError as exc:
-        raise HTTPException(422, str(exc)) from exc
+        raise app_error_from_http(422, str(exc)) from exc
 
 
 @router.post("/api/drawings/{drawing_id}/markups", response_model=MarkupOut, status_code=201)
@@ -93,25 +94,25 @@ def create_markup(drawing_id: int, body: MarkupIn, db: Session = Depends(get_db)
             label=body.label, inspection_type=body.inspection_type, status=body.status, color=body.color,
         )
     except svc.MarkupError as exc:
-        raise HTTPException(422, str(exc)) from exc
+        raise app_error_from_http(422, str(exc)) from exc
 
 
 @router.patch("/api/markups/{markup_id}", response_model=MarkupOut)
 def patch_markup(markup_id: int, body: MarkupPatch, db: Session = Depends(get_db)):
     row = svc.get_markup(db, markup_id)
     if row is None:
-        raise HTTPException(404, "markup not found")
+        raise app_error_from_http(404, "markup not found")
     try:
         return svc.update_markup(db, row, body.model_dump(exclude_unset=True))
     except svc.MarkupError as exc:
-        raise HTTPException(422, str(exc)) from exc
+        raise app_error_from_http(422, str(exc)) from exc
 
 
 @router.delete("/api/markups/{markup_id}", status_code=204)
 def remove_markup(markup_id: int, db: Session = Depends(get_db)):
     row = svc.get_markup(db, markup_id)
     if row is None:
-        raise HTTPException(404, "markup not found")
+        raise app_error_from_http(404, "markup not found")
     svc.delete_markup(db, row)
 
 

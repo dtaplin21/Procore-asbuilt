@@ -15,7 +15,7 @@ import type {
   InspectionRun,
 } from "@/types/inspection_overlay";
 
-import { readApiError, resolveFetchUrl } from "@/lib/api/http";
+import { apiRequest, readApiError, resolveFetchUrl } from "@/lib/api/http";
 
 async function parseJsonOrThrow<T>(response: Response, context: string): Promise<T> {
   if (!response.ok) {
@@ -97,13 +97,10 @@ export interface CreateInspectionRunParams {
 export async function createInspectionRun(
   params: CreateInspectionRunParams,
 ): Promise<InspectionRun> {
-  const response = await fetch(
-    resolveFetchUrl(
-      `/api/projects/${encodeURIComponent(params.projectId)}/inspections/runs`,
-    ),
+  const response = await apiRequest(
+    "POST",
+    `/api/projects/${encodeURIComponent(params.projectId)}/inspections/runs`,
     {
-      method: "POST",
-      credentials: "include",
       headers: {
         "Content-Type": "application/json",
         "Idempotency-Key": crypto.randomUUID(),
@@ -144,16 +141,11 @@ export async function uploadInspectionRunEvidence(
   const formData = new FormData();
   formData.append("file", params.file);
 
-  const response = await fetch(
-    resolveFetchUrl(
-      `/api/projects/${encodeURIComponent(params.projectId)}/inspections/runs/${encodeURIComponent(params.runId)}/evidence`,
-    ),
+  const response = await apiRequest(
+    "POST",
+    `/api/projects/${encodeURIComponent(params.projectId)}/inspections/runs/${encodeURIComponent(params.runId)}/evidence`,
     {
-      method: "POST",
-      credentials: "include",
       body: formData,
-      // Deliberately no Content-Type header — the browser sets the
-      // correct multipart/form-data boundary automatically.
     },
   );
   const data = await parseJsonOrThrow<{
@@ -171,11 +163,9 @@ export async function uploadInspectionRunEvidence(
 export async function fetchProjectInspectionRuns(
   projectId: string,
 ): Promise<InspectionRun[]> {
-  const response = await fetch(
-    resolveFetchUrl(
-      `/api/projects/${encodeURIComponent(projectId)}/inspections/runs`,
-    ),
-    { credentials: "include" },
+  const response = await apiRequest(
+    "GET",
+    `/api/projects/${encodeURIComponent(projectId)}/inspections/runs`,
   );
   const data = await parseJsonOrThrow<{ items: InspectionRunWire[] }>(
     response,
@@ -211,13 +201,10 @@ async function postInspectionRunPipelineJob(
   action: "reindex" | "rematch" | "reprocess",
   errorLabel: string,
 ): Promise<ReprocessInspectionRunResult> {
-  const response = await fetch(
-    resolveFetchUrl(
-      `/api/projects/${encodeURIComponent(projectId)}/inspections/runs/${encodeURIComponent(runId)}/${action}`,
-    ),
+  const response = await apiRequest(
+    "POST",
+    `/api/projects/${encodeURIComponent(projectId)}/inspections/runs/${encodeURIComponent(runId)}/${action}`,
     {
-      method: "POST",
-      credentials: "include",
       headers: {
         "Idempotency-Key": crypto.randomUUID(),
       },
@@ -275,14 +262,9 @@ export async function deleteInspectionRun(
   projectId: string,
   runId: string,
 ): Promise<void> {
-  const response = await fetch(
-    resolveFetchUrl(
-      `/api/projects/${encodeURIComponent(projectId)}/inspections/runs/${encodeURIComponent(runId)}`,
-    ),
-    {
-      method: "DELETE",
-      credentials: "include",
-    },
+  const response = await apiRequest(
+    "DELETE",
+    `/api/projects/${encodeURIComponent(projectId)}/inspections/runs/${encodeURIComponent(runId)}`,
   );
   await parseJsonOrThrow<{ ok: boolean }>(response, "Deleting inspection run");
 }

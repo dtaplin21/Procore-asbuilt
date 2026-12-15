@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { PerceptionSheet } from "@/components/testing/perception_sheet";
 import PanZoomContainer from "@/components/drawing-workspace/pan_zoom_container";
+import { ErrorState } from "@/components/error-state";
 import { fetchMasterPerception, fetchTestingMasters } from "@/lib/api/master_perception";
 import { resolveFetchUrl } from "@/lib/api/http";
 import {
@@ -232,7 +233,7 @@ export default function MasterPerceptionPage() {
       <div className="flex min-h-[480px] flex-1 flex-col overflow-hidden rounded-md border border-border">
           {perception.isLoading ? <p className="p-4 text-sm">Loading what the pipeline stored…</p> : null}
           {perception.error ? (
-            <p className="p-4 text-sm text-red-700">{perception.error instanceof Error ? perception.error.message : "Failed to load perception"}</p>
+            <ErrorState title="Failed to load perception" error={perception.error} />
           ) : null}
           {data ? (
             <PanZoomContainer fillViewport minScale={0.25} maxScale={24}>

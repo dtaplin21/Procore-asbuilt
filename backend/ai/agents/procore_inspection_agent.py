@@ -249,6 +249,13 @@ async def _openai_match_inspection(
         reason = str(parsed.get("reason") or "Matched by AI agent.").strip()
         return str(matched_id), confidence, reason
     except Exception as exc:
+        from observability.degraded import mark_degraded
+
+        mark_degraded(
+            "AI_DEGRADED",
+            "AI inspection matcher unavailable; using deterministic match.",
+            {"reason": "PROCORE_MATCH_AI_FALLBACK"},
+        )
         logger.warning("Procore AI inspection matcher fallback (OpenAI error): %s", exc)
         return None
 

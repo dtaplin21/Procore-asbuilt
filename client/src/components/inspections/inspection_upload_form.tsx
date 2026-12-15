@@ -5,6 +5,7 @@ import { Loader2, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useCanonicalMasterDrawing } from "@/hooks/use_canonical_master_drawing";
 import { toast } from "@/hooks/use-toast";
+import { getErrorMessage } from "@/lib/errors";
 import {
   createInspectionRun,
   uploadInspectionRunEvidence,
@@ -117,7 +118,7 @@ export default function InspectionUploadForm({
         });
       } catch (error) {
         const message =
-          error instanceof Error ? error.message : "Failed to upload inspection";
+          getErrorMessage(error, "Failed to upload inspection");
         setUploadError(message);
         toast({
           title: "Upload failed",

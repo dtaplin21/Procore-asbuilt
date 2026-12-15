@@ -1,8 +1,9 @@
+from errors import AppError, app_error, app_error_from_http, stored_failure
 from typing import List, Optional, Any, cast
 import json
 import logging
 
-from fastapi import APIRouter, UploadFile, File, Form, HTTPException, Query, Depends
+from fastapi import APIRouter, UploadFile, File, Form, Query, Depends
 from sqlalchemy.orm import Session
 
 from api.dependencies import get_db, get_idempotency_key
@@ -60,7 +61,7 @@ def _fail_inspection_run_on_upload_error(
     storage.update_inspection_run_status(
         run_id,
         "failed",
-        error_message=trimmed[:500],
+        error_message=stored_failure("JOB_FAILED", trimmed[:500]),
     )
 
 
@@ -77,11 +78,11 @@ async def upload_inspection_run_evidence(
     """Upload evidence against an inspection run; location match runs in the worker."""
     storage = StorageService(db)
     if storage.get_project(project_id) is None:
-        raise HTTPException(status_code=404, detail="Project not found")
+        raise app_error_from_http(status_code=404, detail="Project not found")
 
     run = storage.get_inspection_run(project_id, inspection_run_id)
     if run is None:
-        raise HTTPException(status_code=404, detail="Inspection run not found")
+        raise app_error_from_http(status_code=404, detail="Inspection run not found")
 
     master_drawing_id = cast(int, run.master_drawing_id)
     run_id = cast(int, run.id)
@@ -89,13 +90,13 @@ async def upload_inspection_run_evidence(
 
     try:
         if not file.filename:
-            raise HTTPException(status_code=400, detail="Missing filename")
+            raise app_error(400, "Missing filename", code="UPLOAD_INVALID")
 
         file_bytes, content_type, original_name = read_and_validate_upload(
             file, category="evidence"
         )
         if not file_bytes:
-            raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+            raise app_error(400, "Uploaded file is empty.", code="UPLOAD_INVALID")
 
         try:
             saved_path = save_upload(
@@ -104,9 +105,9 @@ async def upload_inspection_run_evidence(
                 storage_root=evidence_storage_dir(project_id),
             )
         except UnsupportedEvidenceFileType as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
+            raise app_error(415, str(exc), code="UPLOAD_TYPE_NOT_ALLOWED") from exc
         except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
+            raise app_error(400, str(exc), code="UPLOAD_INVALID") from exc
 
         storage_key = storage_key_from_path(saved_path)
 
@@ -143,7 +144,7 @@ async def upload_inspection_run_evidence(
             ),
         )
         if not upload_ok:
-            raise HTTPException(
+            raise app_error_from_http(
                 status_code=422,
                 detail=(
                     "Could not read the uploaded evidence file. It may be "
@@ -173,8 +174,8 @@ async def upload_inspection_run_evidence(
             master_index_status=index_readiness.upload_response_status,
             master_index_ready=index_readiness.is_ready_for_matching,
         )
-    except HTTPException as exc:
-        _fail_inspection_run_on_upload_error(storage, run_id, str(exc.detail))
+    except AppError as exc:
+        _fail_inspection_run_on_upload_error(storage, run_id, exc.message)
         raise
     except Exception as exc:
         logger.exception(
@@ -184,7 +185,7 @@ async def upload_inspection_run_evidence(
         )
         message = "Evidence upload failed"
         _fail_inspection_run_on_upload_error(storage, run_id, message)
-        raise HTTPException(status_code=500, detail=message) from exc
+        raise app_error_from_http(status_code=500, detail=message) from exc
 
 
 @router.post("/api/projects/{project_id}/evidence", response_model=EvidenceRecordResponse)
@@ -212,11 +213,11 @@ async def upload_evidence(
     Returns: EvidenceRecordResponse with file_url for download
     """
     if not file.filename:
-        raise HTTPException(status_code=400, detail="Missing filename")
+        raise app_error(400, "Missing filename", code="UPLOAD_INVALID")
 
     type_lower = type.strip().lower() if type else None
     if type_lower not in ("spec", "inspection_doc"):
-        raise HTTPException(
+        raise app_error_from_http(
             status_code=400,
             detail="type must be 'spec' or 'inspection_doc'",
         )
@@ -240,7 +241,7 @@ async def upload_evidence(
             ttl_minutes=60,
         )
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise app_error_from_http(status_code=400, detail=str(e))
 
     if not should_execute:
         row_status = getattr(idem_row, "status", None)
@@ -248,13 +249,13 @@ async def upload_evidence(
         if row_status == "completed" and cached_resp:
             return EvidenceRecordResponse(**cached_resp)
         if row_status == "in_progress":
-            raise HTTPException(status_code=409, detail="Request already in progress")
+            raise app_error_from_http(status_code=409, detail="Request already in progress")
         if row_status == "failed" and cached_resp:
             return EvidenceRecordResponse(**cached_resp)
 
     proj = db.query(Project).filter(Project.id == project_id).first()
     if not proj:
-        raise HTTPException(status_code=404, detail="Project not found")
+        raise app_error_from_http(status_code=404, detail="Project not found")
 
     storage_key = save_upload_from_bytes(
         file_bytes, project_id, category="evidence", content_type=content_type, original_name=original_name
@@ -265,7 +266,7 @@ async def upload_evidence(
         try:
             parsed_meta = json.loads(meta)
         except json.JSONDecodeError:
-            raise HTTPException(status_code=400, detail="Invalid meta JSON")
+            raise app_error_from_http(status_code=400, detail="Invalid meta JSON")
 
     evidence_title = title if title else original_name
 
@@ -325,7 +326,7 @@ def list_evidence(
     # Verify project exists
     proj = db.query(Project).filter(Project.id == project_id).first()
     if not proj:
-        raise HTTPException(status_code=404, detail="Project not found")
+        raise app_error_from_http(status_code=404, detail="Project not found")
 
     service = StorageService(db)
     type_param = type.strip().lower() if type else None
@@ -358,7 +359,7 @@ def get_evidence(
     evidence = service.get_evidence_record(project_id, evidence_id)
     
     if not evidence:
-        raise HTTPException(status_code=404, detail="Evidence not found")
+        raise app_error_from_http(status_code=404, detail="Evidence not found")
     
     # Set file_url to point to /file endpoint
     evidence.file_url = f"/api/projects/{project_id}/evidence/{evidence.id}/file"
@@ -384,15 +385,15 @@ def download_evidence_file(
     service = StorageService(db)
     evidence = service.get_evidence_record(project_id, evidence_id)
     if not evidence:
-        raise HTTPException(status_code=404, detail="Evidence not found")
+        raise app_error_from_http(status_code=404, detail="Evidence not found")
 
     storage_key = cast(Optional[str], evidence.storage_key)
     if not storage_key:
-        raise HTTPException(status_code=404, detail="No file available")
+        raise app_error_from_http(status_code=404, detail="No file available")
 
     path = get_file_path(storage_key)
     if not path.exists():
-        raise HTTPException(status_code=404, detail="File missing on disk")
+        raise app_error_from_http(status_code=404, detail="File missing on disk")
 
     content_type = cast(Optional[str], evidence.content_type) or "application/octet-stream"
     filename = cast(Optional[str], evidence.title) or "download"

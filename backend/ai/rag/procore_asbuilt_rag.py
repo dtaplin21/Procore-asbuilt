@@ -101,6 +101,13 @@ async def embed_text(text: str) -> Optional[list[float]]:
         vec = data["data"][0]["embedding"]
         return [float(x) for x in vec] if isinstance(vec, list) else None
     except Exception as exc:
+        from observability.degraded import mark_degraded
+
+        mark_degraded(
+            "AI_DEGRADED",
+            "Embedding search unavailable; using lexical ranking.",
+            {"reason": "RAG_EMBEDDING_FALLBACK"},
+        )
         logger.warning("RAG embedding fallback (OpenAI embeddings error): %s", exc)
         return None
 
@@ -429,6 +436,14 @@ async def retrieve_rag_context(
     if any(d.embedding_json for d in docs):
         fn = embed_fn or embed_text
         query_vec = await fn(f"{inspection_number or ''} {query}".strip())
+        if query_vec is None:
+            from observability.degraded import mark_degraded
+
+            mark_degraded(
+                "AI_DEGRADED",
+                "Embedding search unavailable; using lexical ranking.",
+                {"reason": "RAG_EMBEDDING_FALLBACK"},
+            )
 
     hits: list[RagHit] = []
     for doc in docs:

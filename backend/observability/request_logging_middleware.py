@@ -15,6 +15,7 @@ Receive = Callable[[], Awaitable[Message]]
 Send = Callable[[Message], Awaitable[None]]
 ASGIApp = Callable[[Scope, Receive, Send], Awaitable[None]]
 
+from .degraded import degraded_reasons, reset_degraded
 from .request_id import set_request_id, reset_request_id
 
 logger = logging.getLogger("qcqa.request")
@@ -42,6 +43,7 @@ class RequestResponseLoggingMiddleware:
         # Store request ID
         scope_state["request_id"] = request_id
         token = set_request_id(request_id)
+        reset_degraded()
         
         # Start timer
         start = time.perf_counter()
@@ -57,6 +59,11 @@ class RequestResponseLoggingMiddleware:
                 # Add X-Request-Id header to response
                 headers = list(message.get("headers", []))
                 headers.append((b"x-request-id", request_id.encode("utf-8")))
+                reasons = degraded_reasons()
+                if reasons:
+                    codes = ",".join(str(item.get("code") or "") for item in reasons if item.get("code"))
+                    if codes:
+                        headers.append((b"x-degraded", codes.encode("utf-8")))
                 message["headers"] = headers
             
             await send(message)
@@ -103,5 +110,9 @@ def _get_header(scope: Scope, header_name: bytes) -> Optional[str]:
             try:
                 return v.decode("utf-8")
             except Exception:
+                logger.warning(
+                    "request_id_header_decode_failed",
+                    extra={"error_code": "REQUEST_ID_HEADER_INVALID"},
+                )
                 return None
     return None

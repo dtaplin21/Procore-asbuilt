@@ -1,6 +1,7 @@
 """Human inspection reviews: pass / fail for an inspection run or region."""
+from errors import AppError, app_error_from_http
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 
 from database import get_db
 from models.schemas import (
@@ -33,7 +34,7 @@ def _submit_review(
         )
         return DrawingInspectionReviewResponse.model_validate(row)
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e)) from e
+        raise app_error_from_http(status_code=400, detail=str(e)) from e
 
 
 @router.post(
@@ -76,7 +77,7 @@ def list_inspection_reviews_for_run(
             inspection_run_id=inspection_run_id,
         )
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e)) from e
+        raise app_error_from_http(status_code=400, detail=str(e)) from e
     return DrawingInspectionReviewListResponse(
         items=[DrawingInspectionReviewResponse.model_validate(r) for r in rows],
     )

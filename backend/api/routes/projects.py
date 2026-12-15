@@ -1,4 +1,5 @@
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from errors import AppError, app_error_from_http
+from fastapi import APIRouter, Depends, File, Query, UploadFile
 from fastapi.responses import FileResponse
 import logging
 
@@ -54,7 +55,7 @@ def create_project(body: LocalProjectCreate, db: Session = Depends(get_db)):
     try:
         project = storage.create_local_project(body.name)
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise app_error_from_http(status_code=400, detail=str(exc)) from exc
     return project
 
 
@@ -63,7 +64,7 @@ async def get_project(project_id: int, db: Session = Depends(get_db)):
     storage = StorageService(db)
     project = storage.get_project(project_id)
     if not project:
-        raise HTTPException(status_code=404, detail="Project not found")
+        raise app_error_from_http(status_code=404, detail="Project not found")
     return project
 
 
@@ -103,7 +104,7 @@ async def get_project_dashboard_summary(
 
     if not summary:
         # storage returns an empty dict when no project is found
-        raise HTTPException(status_code=404, detail="Project not found")
+        raise app_error_from_http(status_code=404, detail="Project not found")
 
     return summary
 
@@ -117,7 +118,7 @@ def get_project_jobs(
     storage = StorageService(db)
     project = storage.get_project(project_id)
     if project is None:
-        raise HTTPException(status_code=404, detail="Project not found")
+        raise app_error_from_http(status_code=404, detail="Project not found")
 
     jobs = storage.get_project_jobs(project_id=project_id, status=status)
     return {"jobs": jobs}
@@ -136,7 +137,7 @@ async def upload_project_drawing(
     # Verify project exists
     proj = db.query(Project).filter(Project.id == project_id).first()
     if not proj:
-        raise HTTPException(status_code=404, detail="Project not found")
+        raise app_error_from_http(status_code=404, detail="Project not found")
 
     storage_key, content_type, original_name = save_upload(file, project_id, category="drawings")
 
@@ -174,7 +175,7 @@ def list_project_drawings(
     """
     proj = db.query(Project).filter(Project.id == project_id).first()
     if not proj:
-        raise HTTPException(status_code=404, detail="Project not found")
+        raise app_error_from_http(status_code=404, detail="Project not found")
 
     service = StorageService(db)
     drawings = service.list_drawings(project_id)
@@ -202,14 +203,14 @@ def delete_project_drawing(
     """Hard-delete a drawing and its local files. Related DB rows cascade or are cleared per FK rules."""
     storage = StorageService(db)
     if storage.get_project(project_id) is None:
-        raise HTTPException(status_code=404, detail="Project not found")
+        raise app_error_from_http(status_code=404, detail="Project not found")
     try:
         storage.delete_drawing_hard(project_id, drawing_id)
     except ValueError:
-        raise HTTPException(status_code=404, detail="Drawing not found")
+        raise app_error_from_http(status_code=404, detail="Drawing not found")
     except SQLAlchemyError:
         logger.exception("delete_project_drawing failed")
-        raise HTTPException(
+        raise app_error_from_http(
             status_code=500,
             detail="Failed to delete drawing",
         )
@@ -228,11 +229,11 @@ def get_project_drawing_delete_summary(
     storage = StorageService(db)
     project = storage.get_project(project_id)
     if project is None:
-        raise HTTPException(status_code=404, detail="Project not found")
+        raise app_error_from_http(status_code=404, detail="Project not found")
     try:
         impact = storage.get_drawing_deletion_impact(project_id, drawing_id)
     except ValueError:
-        raise HTTPException(status_code=404, detail="Drawing not found")
+        raise app_error_from_http(status_code=404, detail="Drawing not found")
     master_raw = getattr(project, "master_drawing_id", None)
     master_drawing_id = int(master_raw) if master_raw is not None else None
     is_canonical = (
@@ -269,7 +270,7 @@ def get_project_drawing(
     drawing = service.get_drawing(project_id, drawing_id)
 
     if not drawing:
-        raise HTTPException(status_code=404, detail="Drawing not found")
+        raise app_error_from_http(status_code=404, detail="Drawing not found")
 
     serialized = serialize_drawing_for_workspace(db, drawing, active_page=page)
     return DrawingWorkspaceDrawingResponse(
@@ -308,15 +309,15 @@ def download_project_drawing(
         .first()
     )
     if not drawing:
-        raise HTTPException(status_code=404, detail="Drawing not found")
+        raise app_error_from_http(status_code=404, detail="Drawing not found")
 
     storage_key = cast(Optional[str], drawing.storage_key)
     if not storage_key:
-        raise HTTPException(status_code=404, detail="No file available")
+        raise app_error_from_http(status_code=404, detail="No file available")
 
     path = get_file_path(storage_key)
     if not path.exists():
-        raise HTTPException(status_code=404, detail="File missing on disk")
+        raise app_error_from_http(status_code=404, detail="File missing on disk")
 
     content_type = cast(Optional[str], drawing.content_type) or "application/octet-stream"
     name = cast(str, drawing.name)
@@ -344,15 +345,15 @@ def download_project_drawing_file(
     service = StorageService(db)
     drawing = service.get_drawing(project_id, drawing_id)
     if not drawing:
-        raise HTTPException(status_code=404, detail="Drawing not found")
+        raise app_error_from_http(status_code=404, detail="Drawing not found")
 
     storage_key = cast(Optional[str], drawing.storage_key)
     if not storage_key:
-        raise HTTPException(status_code=404, detail="No file available")
+        raise app_error_from_http(status_code=404, detail="No file available")
 
     path = get_file_path(storage_key)
     if not path.exists():
-        raise HTTPException(status_code=404, detail="File missing on disk")
+        raise app_error_from_http(status_code=404, detail="File missing on disk")
 
     content_type = cast(Optional[str], drawing.content_type) or "application/octet-stream"
     name = cast(str, drawing.name)

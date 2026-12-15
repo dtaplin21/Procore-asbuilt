@@ -9,7 +9,7 @@ import { UploadDrawingModal } from "@/components/drawing-workspace/UploadDrawing
 import { DeleteDrawingDialog } from "@/components/drawings/DeleteDrawingDialog";
 import DrawingComparisonWorkspace from "@/components/drawings/DrawingComparisonWorkspace";
 import DrawingWorkspaceLayout from "@/components/drawing-workspace/drawing_workspace_layout";
-import WorkspaceErrorState from "@/components/drawing-workspace/workspace_error_state";
+import { ErrorState } from "@/components/error-state";
 import WorkspaceLoadingState from "@/components/drawing-workspace/workspace_loading_state";
 import { useDrawingWorkspace } from "@/hooks/use_drawing_workspace";
 import { toast } from "@/hooks/use-toast";
@@ -188,10 +188,23 @@ export function DrawingWorkspaceBody({
         <DrawingWorkspaceLayout
           header={header}
           viewer={
-            <WorkspaceErrorState
-              message={workspaceError}
-              onRetry={() => void reloadWorkspace()}
-            />
+            <div>
+              <ErrorState
+                title="Workspace failed to load"
+                error={workspaceError}
+                fallback="Failed to load drawing workspace."
+              />
+              <div className="flex justify-center pb-4">
+                <button
+                  type="button"
+                  onClick={() => void reloadWorkspace()}
+                  className="rounded-md border border-border bg-card px-3 py-2 text-sm"
+                  data-testid="retry-workspace"
+                >
+                  Retry
+                </button>
+              </div>
+            </div>
           }
           sidebar={sidebarContent(false)}
         />
