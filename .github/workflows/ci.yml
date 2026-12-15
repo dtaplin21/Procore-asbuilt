@@ -21,6 +21,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Error-handling static checks
+        run: bash scripts/check_error_handling.sh
+
       - name: Run Vitest unit tests
         run: npm run test:unit
 
