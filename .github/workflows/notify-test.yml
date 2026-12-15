@@ -1,0 +1,31 @@
+name: Notify test
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/notify-test.yml
+
+jobs:
+  send:
+    name: Send test email
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Send test email
+        env:
+          GMAIL_ADDRESS: ${{ secrets.GMAIL_ADDRESS }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          GMAIL_NOTIFY_TO: ${{ secrets.GMAIL_NOTIFY_TO }}
+        run: |
+          if [ -z "$GMAIL_APP_PASSWORD" ] || [ -z "$GMAIL_ADDRESS" ]; then
+            echo "GMAIL_ADDRESS or GMAIL_APP_PASSWORD is not set."
+            exit 1
+          fi
+          python3 scripts/notify-email.py \
+            --subject "GitHub Actions notify test" \
+            --body "GitHub Actions sent this with the repository Gmail secrets. The autofix mail step uses this same script."
