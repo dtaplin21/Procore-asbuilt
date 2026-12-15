@@ -5,7 +5,7 @@ import type {
   ProjectResponse,
 } from "@shared/schema";
 
-import { apiRequest, readApiError, requestJson, resolveFetchUrl } from "@/lib/api/http";
+import { apiRequest, requestJson, resolveFetchUrl } from "@/lib/api/http";
 
 export type FetchProjectDashboardSummaryOptions = {
   /** Optional workspace master for `current_drawing` context (query `currentDrawingId`). */

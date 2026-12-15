@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { BrowserRouter } from "react-router-dom";
 import { Switch, Route } from "wouter";
 import { queryClient } from "./lib/queryClient";
@@ -10,6 +10,7 @@ import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/app-sidebar";
 import { TouchTabBar } from "@/components/mobile/touch_tab_bar";
 import { ActiveProjectProvider } from "@/contexts/active_project_context";
+import { useNetworkReconnect } from "@/hooks/use_network_reconnect";
 import { useTouchLayout } from "@/hooks/use_touch_layout";
 import Dashboard from "@/pages/dashboard";
 import Inspections from "@/pages/inspections";
@@ -26,21 +27,29 @@ import type { ProcoreConnection } from "@shared/schema";
 import { apiUrl } from "@/lib/api/base_url";
 import { apiRequest, requestJson } from "@/lib/api/http";
 import { getErrorMessage } from "@/lib/errors";
+import { AiDegradedBanner } from "@/components/ai_degraded_banner";
 import { ErrorBoundary } from "@/components/error-boundary";
+import { ProcoreReconnectBanner } from "@/components/procore_reconnect_banner";
 import { toast } from "@/hooks/use-toast";
 import { isEmbedded, notifySignInDone, signInThroughProcore } from "@/lib/procore_embed";
+import { useLocation } from "wouter";
 
 type ProcoreStatusResponse = {
   connected: boolean;
   last_synced_at: string | null;
-  sync_status: "idle" | "syncing" | "error";
+  sync_status: "idle" | "syncing" | "error" | "enqueue_failed";
   projects_linked: number;
   error_message: string | null;
+  procore_user_id?: string | null;
   active_company_id: number | null;
 };
 
 const PROCORE_USER_ID_STORAGE_KEY = "procore_user_id";
 // The browser session is this id in localStorage, not a cookie, so an iframe reload on this origin keeps it.
+
+function RouteBoundary({ path, children }: { path: string; children: ReactNode }) {
+  return <ErrorBoundary resetKey={path}>{children}</ErrorBoundary>;
+}
 
 function Router({ 
   procoreConnection, 
@@ -61,39 +70,86 @@ function Router({
   onRefreshProcoreStatus: () => Promise<void>;
   onInvalidateCompanyScopedData: () => void;
 }) {
+  const [location] = useLocation();
+
   return (
-    <Switch>
-      <Route path="/">
-        <Dashboard
-          procoreConnection={procoreConnection}
-          onProcoreSync={onProcoreSync}
-          procoreUserId={procoreUserId ?? undefined}
-        />
-      </Route>
-      <Route path="/inspections" component={Inspections} />
-      <Route path="/objects">
-        <Objects procoreUserId={procoreUserId} />
-      </Route>
-      <Route path="/workspace/:projectId" component={WorkspaceStub} />
-      <Route path="/projects/:projectId/drawings/:drawingId/workspace" component={DrawingWorkspacePage} />
-      <Route path="/projects/:projectId/drawings/manage" component={DrawingLibraryPage} />
-      <Route path="/projects/:projectId/drawings" component={DrawingPickerPage} />
-      <Route path="/testing/master-perception/:masterId" component={MasterPerceptionPage} />
-      <Route path="/testing/master-perception" component={MasterPerceptionPage} />
-      <Route path="/settings">
-        <SettingsPage 
-          procoreConnection={procoreConnection}
-          onConnectProcore={onConnectProcore}
-          onDisconnectProcore={onDisconnectProcore}
-          userId={procoreUserId}
-          activeCompanyId={activeCompanyId}
-          onRefreshProcoreStatus={onRefreshProcoreStatus}
-          onInvalidateCompanyScopedData={onInvalidateCompanyScopedData}
-        />
-      </Route>
-      <Route component={NotFound} />
-    </Switch>
+    <ErrorBoundary resetKey={location}>
+      <Switch>
+        <Route path="/">
+          <RouteBoundary path="/">
+            <Dashboard
+              procoreConnection={procoreConnection}
+              onProcoreSync={onProcoreSync}
+              procoreUserId={procoreUserId ?? undefined}
+            />
+          </RouteBoundary>
+        </Route>
+        <Route path="/inspections">
+          <RouteBoundary path="/inspections">
+            <Inspections />
+          </RouteBoundary>
+        </Route>
+        <Route path="/objects">
+          <RouteBoundary path="/objects">
+            <Objects procoreUserId={procoreUserId} />
+          </RouteBoundary>
+        </Route>
+        <Route path="/workspace/:projectId">
+          <RouteBoundary path="/workspace">
+            <WorkspaceStub />
+          </RouteBoundary>
+        </Route>
+        <Route path="/projects/:projectId/drawings/:drawingId/workspace">
+          <RouteBoundary path="/workspace-drawing">
+            <DrawingWorkspacePage />
+          </RouteBoundary>
+        </Route>
+        <Route path="/projects/:projectId/drawings/manage">
+          <RouteBoundary path="/drawings-manage">
+            <DrawingLibraryPage />
+          </RouteBoundary>
+        </Route>
+        <Route path="/projects/:projectId/drawings">
+          <RouteBoundary path="/drawings">
+            <DrawingPickerPage />
+          </RouteBoundary>
+        </Route>
+        <Route path="/testing/master-perception/:masterId">
+          <RouteBoundary path="/master-perception-id">
+            <MasterPerceptionPage />
+          </RouteBoundary>
+        </Route>
+        <Route path="/testing/master-perception">
+          <RouteBoundary path="/master-perception">
+            <MasterPerceptionPage />
+          </RouteBoundary>
+        </Route>
+        <Route path="/settings">
+          <RouteBoundary path="/settings">
+            <SettingsPage 
+              procoreConnection={procoreConnection}
+              onConnectProcore={onConnectProcore}
+              onDisconnectProcore={onDisconnectProcore}
+              userId={procoreUserId}
+              activeCompanyId={activeCompanyId}
+              onRefreshProcoreStatus={onRefreshProcoreStatus}
+              onInvalidateCompanyScopedData={onInvalidateCompanyScopedData}
+            />
+          </RouteBoundary>
+        </Route>
+        <Route>
+          <RouteBoundary path="/not-found">
+            <NotFound />
+          </RouteBoundary>
+        </Route>
+      </Switch>
+    </ErrorBoundary>
   );
+}
+
+function NetworkReconnectBridge() {
+  useNetworkReconnect();
+  return null;
 }
 
 function App() {
@@ -114,10 +170,16 @@ function App() {
 
     setProcoreUserId(status.procore_user_id ?? null);
     setActiveCompanyId(status.active_company_id ?? null);
+    const syncStatus = status.sync_status ?? "idle";
     setProcoreConnection({
       connected: !!status.connected,
       lastSyncedAt: status.last_synced_at ?? undefined,
-      syncStatus: status.sync_status ?? "idle",
+      syncStatus:
+        syncStatus === "enqueue_failed" ||
+        syncStatus === "syncing" ||
+        syncStatus === "error"
+          ? syncStatus
+          : "idle",
       projectsLinked: status.projects_linked ?? 0,
       errorMessage: status.error_message ?? undefined,
     });
@@ -230,6 +292,7 @@ function App() {
     <ThemeProvider>
       <BrowserRouter>
         <QueryClientProvider client={queryClient}>
+          <NetworkReconnectBridge />
           <ActiveProjectProvider>
             <TooltipProvider>
               <SidebarProvider style={sidebarStyle as React.CSSProperties}>
@@ -251,11 +314,13 @@ function App() {
                         <SidebarTrigger data-testid="button-sidebar-toggle" />
                       )}
                     </header>
+                    <ProcoreReconnectBanner />
+                    <AiDegradedBanner />
                     <main
                       className="flex-1 overflow-auto bg-muted/30"
                       style={touchLayout ? { paddingBottom: "calc(4.5rem + env(safe-area-inset-bottom))" } : undefined}
                     >
-                      <ErrorBoundary>
+                      <ErrorBoundary resetKey="app-shell">
                       <Router 
                         procoreConnection={procoreConnection}
                         onProcoreSync={handleProcoreSync}

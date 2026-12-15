@@ -43,10 +43,14 @@ def error_response(
     details: dict | None = None,
     headers: dict[str, str] | None = None,
 ) -> JSONResponse:
-    body = {"error": {"code": code, "message": message, "request_id": get_request_id(request)}}
+    request_id = get_request_id(request)
+    body = {"error": {"code": code, "message": message, "request_id": request_id}}
     if details:
         body["error"]["details"] = details
-    return JSONResponse(status_code=status, content=body, headers=headers)
+    response_headers = dict(headers or {})
+    if request_id and "x-request-id" not in {k.lower() for k in response_headers}:
+        response_headers["X-Request-Id"] = request_id
+    return JSONResponse(status_code=status, content=body, headers=response_headers)
 
 
 def _upstream_url(exc: httpx.RequestError | httpx.HTTPStatusError) -> str:

@@ -4,14 +4,23 @@
  */
 
 import { apiUrl } from "@/lib/api/base_url";
+import { notifyAiDegraded } from "@/lib/auth_errors";
 import { ApiError } from "@/lib/errors";
-import { toast } from "@/hooks/use-toast";
 
 type DegradedWarning = {
   code?: string;
   feature?: string;
   message?: string;
 };
+
+type RequestJsonInit = RequestInit & { timeoutMs?: number };
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    return value as Record<string, unknown>;
+  }
+  return null;
+}
 
 function notifyIfDegraded(response: Response, data: unknown): void {
   const record = asRecord(data);
@@ -28,21 +37,7 @@ function notifyIfDegraded(response: Response, data: unknown): void {
     (first?.message && first.message.trim()) ||
     "AI service used a fallback; results may be less accurate.";
 
-  toast({
-    title: "AI degraded",
-    description,
-  });
-}
-
-function networkError(cause: unknown): ApiError {
-  if (typeof navigator !== "undefined" && navigator.onLine === false) {
-    return new ApiError("You appear to be offline.", { code: "NETWORK_OFFLINE" });
-  }
-  const name = cause instanceof Error ? cause.name : "";
-  if (name === "AbortError" || name === "TimeoutError") {
-    return new ApiError("The request timed out.", { code: "TIMEOUT" });
-  }
-  return new ApiError("Could not reach the server.", { code: "NETWORK_ERROR" });
+  notifyAiDegraded(description);
 }
 
 /** Resolve relative API paths for `fetch` (same rules as `requestJson`). */
@@ -64,76 +59,91 @@ export async function apiFetch(
       ...init,
     });
   } catch (cause) {
-    throw networkError(cause);
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      throw new ApiError({
+        status: 0,
+        code: "NETWORK_OFFLINE",
+        message: "You're offline.",
+      });
+    }
+    const name = cause instanceof Error ? cause.name : "";
+    const aborted = name === "AbortError" || name === "TimeoutError";
+    throw new ApiError({
+      status: 0,
+      code: aborted ? "TIMEOUT" : "NETWORK_ERROR",
+      message: aborted ? "The request timed out." : "Couldn't reach the server.",
+    });
   }
 }
 
 export async function parseJsonSafe(response: Response) {
   const contentType = response.headers.get("content-type");
-
   if (contentType?.includes("application/json")) {
     return response.json();
   }
-
   return null;
 }
 
-function asRecord(value: unknown): Record<string, unknown> | null {
-  if (value && typeof value === "object" && !Array.isArray(value)) {
-    return value as Record<string, unknown>;
-  }
-  return null;
-}
-
-/** Parse the API error envelope. Falls back to status text when the body is not JSON. */
-export async function apiErrorFromResponse(response: Response): Promise<ApiError> {
-  const requestId = response.headers.get("x-request-id") ?? undefined;
-  let message = `Request failed with status ${response.status}`;
-  let code = "INVALID_RESPONSE";
-  let details: Record<string, unknown> | undefined;
-
+/** Parse the API error envelope into a typed ApiError. */
+export async function toApiError(res: Response): Promise<ApiError> {
+  const requestId = res.headers.get("X-Request-Id") ?? res.headers.get("x-request-id") ?? undefined;
+  let body: unknown = null;
   try {
-    const data = asRecord(await response.json());
-    const error = asRecord(data?.error);
-    if (error) {
-      if (typeof error.message === "string" && error.message.trim()) {
-        message = error.message.trim();
-      }
-      if (typeof error.code === "string" && error.code.trim()) {
-        code = error.code.trim();
-      }
-      details = asRecord(error.details) ?? undefined;
-      const bodyRequestId = typeof error.request_id === "string" ? error.request_id : undefined;
-      return new ApiError(message, {
-        status: response.status,
-        code,
-        details,
-        requestId: bodyRequestId || requestId,
-      });
-    }
-    if (typeof data?.detail === "string" && data.detail.trim()) {
-      message = data.detail.trim();
-    } else if (response.statusText) {
-      message = response.statusText;
-    }
+    body = await res.json();
   } catch {
-    console.warn("INVALID_RESPONSE", { status: response.status, requestId });
-    return new ApiError("The server returned an unreadable error.", {
-      status: response.status,
-      code: "INVALID_RESPONSE",
+    /* non-JSON */
+  }
+
+  const record = asRecord(body);
+  const error = asRecord(record?.error);
+
+  // Standard envelope
+  if (error && typeof error.code === "string" && error.code.trim()) {
+    const message =
+      typeof error.message === "string" && error.message.trim()
+        ? error.message.trim()
+        : `Request failed (${res.status}).`;
+    const bodyRequestId =
+      typeof error.request_id === "string" ? error.request_id : undefined;
+    return new ApiError({
+      status: res.status,
+      code: error.code.trim(),
+      message,
+      details: error.details,
+      requestId: bodyRequestId ?? requestId,
+    });
+  }
+
+  // Legacy FastAPI shape (remove once §10 phase 3 is done)
+  if (record && record.detail !== undefined) {
+    const message =
+      typeof record.detail === "string"
+        ? record.detail
+        : "Some fields are invalid.";
+    return new ApiError({
+      status: res.status,
+      code: res.status === 422 ? "VALIDATION_ERROR" : "HTTP_ERROR",
+      message,
+      details: typeof record.detail === "string" ? undefined : record.detail,
       requestId,
     });
   }
 
-  return new ApiError(message, { status: response.status, code, requestId });
-}
+  const messageFromBody =
+    typeof record?.message === "string" && record.message.trim()
+      ? record.message.trim()
+      : undefined;
 
-export async function readApiError(response: Response): Promise<never> {
-  throw await apiErrorFromResponse(response);
+  return new ApiError({
+    status: res.status,
+    code: body ? "HTTP_ERROR" : "INVALID_RESPONSE",
+    message: messageFromBody ?? `Request failed (${res.status}).`,
+    requestId,
+  });
 }
 
 /**
- * `fetch` with `resolveFetchUrl` + credentials; throws via {@link readApiError} when `!response.ok`.
+ * `fetch` with `resolveFetchUrl` + credentials; throws via {@link toApiError} when `!response.ok`.
  * Use for DELETE/HEAD or non-JSON responses; use {@link requestJson} when the response body is JSON.
  */
 export async function apiRequest(
@@ -147,7 +157,7 @@ export async function apiRequest(
   });
 
   if (!response.ok) {
-    await readApiError(response);
+    throw await toApiError(response);
   }
 
   return response;
@@ -155,10 +165,18 @@ export async function apiRequest(
 
 export async function requestJson<T>(
   url: string,
-  init?: RequestInit,
+  init: RequestJsonInit = {},
   fetchImpl: typeof fetch = fetch,
 ): Promise<T> {
-  const { headers: initHeaders, ...restInit } = init ?? {};
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    throw new ApiError({
+      status: 0,
+      code: "NETWORK_OFFLINE",
+      message: "You're offline.",
+    });
+  }
+
+  const { headers: initHeaders, timeoutMs, signal, ...restInit } = init;
   const headers = new Headers();
   if (initHeaders) {
     new Headers(initHeaders).forEach((value, key) => {
@@ -169,40 +187,50 @@ export async function requestJson<T>(
     headers.set("Content-Type", "application/json");
   }
 
-  const response = await apiFetch(
-    url,
-    {
-      ...restInit,
-      headers,
-    },
-    fetchImpl,
-  );
-
-  if (!response.ok) {
-    await readApiError(response);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs ?? 30_000);
+  const onAbort = () => controller.abort();
+  if (signal) {
+    if (signal.aborted) controller.abort();
+    else signal.addEventListener("abort", onAbort, { once: true });
   }
 
-  if (response.status === 204) {
-    return undefined as T;
-  }
-
+  let res: Response;
   try {
-    const data = await parseJsonSafe(response);
-    if (data == null) {
-      throw new ApiError("The server returned an unreadable response.", {
-        status: response.status,
-        code: "INVALID_RESPONSE",
-        requestId: response.headers.get("x-request-id") ?? undefined,
-      });
-    }
-    notifyIfDegraded(response, data);
-    return data as T;
-  } catch (cause) {
-    if (cause instanceof ApiError) throw cause;
-    throw new ApiError("The server returned an unreadable response.", {
-      status: response.status,
+    res = await apiFetch(
+      url,
+      {
+        ...restInit,
+        headers,
+        signal: controller.signal,
+      },
+      fetchImpl,
+    );
+  } catch (e) {
+    if (e instanceof ApiError) throw e;
+    const aborted = (e as Error)?.name === "AbortError";
+    throw new ApiError({
+      status: 0,
+      code: aborted ? "TIMEOUT" : "NETWORK_ERROR",
+      message: aborted ? "The request timed out." : "Couldn't reach the server.",
+    });
+  } finally {
+    clearTimeout(timer);
+    if (signal) signal.removeEventListener("abort", onAbort);
+  }
+
+  if (!res.ok) throw await toApiError(res);
+  if (res.status === 204) return undefined as T;
+
+  const data = await parseJsonSafe(res);
+  if (data == null) {
+    throw new ApiError({
+      status: res.status,
       code: "INVALID_RESPONSE",
-      requestId: response.headers.get("x-request-id") ?? undefined,
+      message: "The server returned an unreadable response.",
+      requestId: res.headers.get("x-request-id") ?? undefined,
     });
   }
+  notifyIfDegraded(res, data);
+  return data as T;
 }

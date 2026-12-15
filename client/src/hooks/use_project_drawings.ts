@@ -3,6 +3,7 @@ import {
   fetchProjectDrawings,
   projectDrawingsQueryKey,
 } from "@/lib/api/drawings";
+import { getErrorMessage } from "@/lib/errors";
 import type {
   ProjectDrawingsResponse,
   ProjectDrawingCandidate,
@@ -38,12 +39,7 @@ export function useProjectDrawings({
 
   const drawings = data?.drawings ?? [];
 
-  const error =
-    queryError instanceof Error
-      ? queryError.message
-      : queryError
-        ? String(queryError)
-        : null;
+  const error = queryError ? getErrorMessage(queryError) : null;
 
   return {
     drawings,

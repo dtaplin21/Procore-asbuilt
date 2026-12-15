@@ -15,11 +15,11 @@ import type {
   InspectionRun,
 } from "@/types/inspection_overlay";
 
-import { apiRequest, readApiError, resolveFetchUrl } from "@/lib/api/http";
+import { apiRequest, resolveFetchUrl, toApiError } from "@/lib/api/http";
 
-async function parseJsonOrThrow<T>(response: Response, context: string): Promise<T> {
+async function parseJsonOrThrow<T>(response: Response, _context: string): Promise<T> {
   if (!response.ok) {
-    await readApiError(response);
+    throw await toApiError(response);
   }
   return (await response.json()) as T;
 }
