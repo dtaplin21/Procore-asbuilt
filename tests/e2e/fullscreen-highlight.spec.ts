@@ -272,7 +272,7 @@ test.describe('Full-screen inspection line highlighting E2E', () => {
     await modal.getByTestId('inspection-notes-input').fill('Verified full-screen line trace.');
     await modal.getByTestId('inspection-save-confirm-button').click();
 
-    await expect(modal).not.toBeVisible();
+    await expect(modal).not.toBeVisible({ timeout: 5000 });
     expect(state.createdPayloads).toHaveLength(1);
     expect(state.createdPayloads[0]).toMatchObject({
       page: 1,

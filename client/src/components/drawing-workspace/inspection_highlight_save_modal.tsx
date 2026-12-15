@@ -37,6 +37,9 @@ export function InspectionHighlightSaveModal({
   useEffect(() => {
     if (!open) {
       setFieldErrors({});
+      setInspectionNumber("");
+      setResult(null);
+      setNotes("");
     }
   }, [open]);
 
@@ -61,10 +64,6 @@ export function InspectionHighlightSaveModal({
       notes: notes.trim(),
     });
     if (ok) {
-      setInspectionNumber("");
-      setResult(null);
-      setNotes("");
-      setFieldErrors({});
       onOpenChange(false);
     }
   }
