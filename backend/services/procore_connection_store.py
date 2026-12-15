@@ -160,3 +160,25 @@ def revoke_connection(db: Session, procore_user_id: str, company_id: int) -> Non
     setattr(conn, "is_active", False)
     db.add(conn)
     db.commit()
+
+
+def mark_connection_sync_status(
+    db: Session,
+    *,
+    company_id: int,
+    procore_user_id: str,
+    sync_status: str,
+    sync_error_message: Optional[str] = None,
+    commit: bool = True,
+) -> Optional[ProcoreConnection]:
+    """Persist connection-level sync bookkeeping for the UI (e.g. enqueue_failed)."""
+    conn = get_connection(db, int(company_id), str(procore_user_id))
+    if conn is None:
+        return None
+    setattr(conn, "sync_status", sync_status)
+    setattr(conn, "sync_error_message", sync_error_message)
+    db.add(conn)
+    if commit:
+        db.commit()
+        db.refresh(conn)
+    return conn

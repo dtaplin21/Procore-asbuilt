@@ -81,6 +81,7 @@ class JsonFormatter(logging.Formatter):
             "feature",
             "model",
             "error_type",
+            "side_effect",
             "details",
             "retry_after",
             # workflow_logging.py

@@ -145,6 +145,11 @@ class ProcoreConnection(Base):
 
     is_active = Column(Boolean, default=True, nullable=False)
 
+    # Side-effect sync bookkeeping (OAuth connect enqueue, manual Sync Now, etc.)
+    # idle | syncing | error | enqueue_failed
+    sync_status = Column(String, nullable=True)
+    sync_error_message = Column(Text, nullable=True)
+
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
     updated_at = Column(
         DateTime,

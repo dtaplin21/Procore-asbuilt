@@ -162,7 +162,12 @@ def _detect_segments(binary: Any) -> list[tuple[float, float, float, float]]:
     try:
         lsd = cv2.createLineSegmentDetector()
         detected = lsd.detect(work)[0]
-    except Exception:  # noqa: BLE001
+    except Exception:
+        logger.warning(
+            "line_segment_detector_unavailable",
+            extra={"code": "LINE_SEGMENT_DETECTOR_UNAVAILABLE"},
+            exc_info=True,
+        )
         detected = None
 
     if detected is not None:

@@ -31,7 +31,7 @@ from services.procore_connection_store import (
     upsert_connection,
     delete_connection,
 )
-from services.procore_sync_scheduler import enqueue_procore_inspection_sync_job
+from services.procore_sync_scheduler import try_enqueue_procore_inspection_sync
 
 router = APIRouter(prefix="/api/procore", tags=["procore-auth"])
 
@@ -93,16 +93,14 @@ async def procore_oauth_callback(
     active_conn = get_active_connection(db, procore_user_id)
     active_company_id = cast(int, active_conn.company_id) if active_conn else None
 
-    # Trigger immediate Procore AI sync + Cross-System RAG indexing on account connect
+    # Trigger immediate Procore AI sync + Cross-System RAG indexing on account connect.
+    # Must not block the OAuth redirect on enqueue failure.
     if active_company_id is not None and procore_user_id:
-        try:
-            enqueue_procore_inspection_sync_job(
-                db,
-                company_id=active_company_id,
-                procore_user_id=procore_user_id,
-            )
-        except Exception:
-            log_side_effect_failed(logger, "PROCORE_SYNC_ENQUEUE_FAILED")
+        try_enqueue_procore_inspection_sync(
+            db,
+            company_id=active_company_id,
+            procore_user_id=procore_user_id,
+        )
 
     # Redirect to frontend (same origin as CORS / deployed SPA — config, not hardcoded)
     base = f"{settings.frontend_public_url.rstrip('/')}/settings"
@@ -187,7 +185,11 @@ async def get_procore_status(
             await oauth.refresh_token(user_id)  # refreshes + persists active row
             conn = get_active_connection(db, user_id)
         except Exception:
-            log_side_effect_failed(logger, "PROCORE_TOKEN_REFRESH_FAILED")
+            log_side_effect_failed(
+                logger,
+                "PROCORE_TOKEN_REFRESH_FAILED",
+                procore_user_id=str(user_id),
+            )
             return {
                 "connected": False,
                 "last_synced_at": None,
@@ -205,12 +207,14 @@ async def get_procore_status(
         company = db.query(Company).filter(Company.id == company_id_val).first()
 
     updated_at_val = cast(datetime, conn.updated_at) if conn else None
+    sync_status = cast(Optional[str], getattr(conn, "sync_status", None)) or "idle"
+    sync_error = cast(Optional[str], getattr(conn, "sync_error_message", None))
     return {
         "connected": True,
         "last_synced_at": updated_at_val.isoformat() if updated_at_val else None,
-        "sync_status": "idle",
+        "sync_status": sync_status,
         "projects_linked": 0,
-        "error_message": None,
+        "error_message": sync_error if sync_status == "enqueue_failed" else None,
         "procore_user_id": cast(str, conn.procore_user_id) if conn else None,
         "active_company_id": cast(int, conn.company_id) if conn else None,
         "company_name": cast(str, company.name) if company else None,
@@ -316,15 +320,13 @@ async def select_active_company(
     set_active_company(db, user_id, company_id)
     db.commit()
 
-    # Trigger Procore AI sync + RAG indexing for the newly selected company
-    try:
-        enqueue_procore_inspection_sync_job(
-            db,
-            company_id=int(company_id),
-            procore_user_id=str(user_id),
-        )
-    except Exception:
-        log_side_effect_failed(logger, "PROCORE_SYNC_ENQUEUE_FAILED")
+    # Trigger Procore AI sync + RAG indexing for the newly selected company.
+    # Enqueue failure must not fail company select.
+    try_enqueue_procore_inspection_sync(
+        db,
+        company_id=int(company_id),
+        procore_user_id=str(user_id),
+    )
 
     response = {"success": True, "active_company_id": int(company_id)}
     finish_idempotent_operation(db, row_id=cast(int, idem_row.id), response_payload=response)

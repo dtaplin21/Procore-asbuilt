@@ -594,7 +594,7 @@ export interface DrawingOverlay {
 export interface ProcoreConnection {
   connected: boolean;
   lastSyncedAt?: string;
-  syncStatus: "idle" | "syncing" | "error";
+  syncStatus: "idle" | "syncing" | "error" | "enqueue_failed";
   projectsLinked: number;
   errorMessage?: string;
 }
@@ -643,7 +643,7 @@ export interface CompanyContext {
 // Uses snake_case to match API response.
 export interface SyncHealth {
   connected: boolean;
-  sync_status: "idle" | "syncing" | "error";
+  sync_status: "idle" | "syncing" | "error" | "enqueue_failed";
   project_last_sync_at?: string | null;
   token_expires_at?: string | null;
   error_message?: string | null;
