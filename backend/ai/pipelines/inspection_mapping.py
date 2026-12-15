@@ -644,13 +644,29 @@ def _classify_inspection_type_llm(
     LLM fallback: prompt to output one of KNOWN_INSPECTION_TYPES.
     Returns "unknown" if no API key or on error.
     """
+    from observability.degraded import mark_degraded, with_ai_fallback_sync
+
     try:
         from config import settings
         from openai import OpenAI
     except ImportError:
+        mark_degraded(
+            "AI_DEGRADED",
+            "Inspection type model unavailable; using unknown.",
+            feature="inspection_type",
+            error_type="ImportError",
+        )
         return "unknown"
 
+    model = settings.openai_chat_model
     if not getattr(settings, "openai_api_key", None):
+        mark_degraded(
+            "AI_DEGRADED",
+            "Inspection type model unavailable; using unknown.",
+            feature="inspection_type",
+            model=model,
+            error_type="MissingAPIKey",
+        )
         return "unknown"
 
     client = OpenAI(api_key=settings.openai_api_key)
@@ -670,9 +686,9 @@ Metadata: {hint_str}
 
 Respond with only the type, e.g. hvac or electrical."""
 
-    try:
+    def _call() -> str:
         resp = client.chat.completions.create(
-            model=settings.openai_chat_model,
+            model=model,
             messages=[{"role": "user", "content": prompt}],
             max_tokens=32,
         )
@@ -681,16 +697,14 @@ Respond with only the type, e.g. hvac or electrical."""
             if t in raw or raw == t:
                 return t
         return "unknown"
-    except Exception as e:
-        from observability.degraded import mark_degraded
 
-        mark_degraded(
-            "AI_DEGRADED",
-            "Inspection type model unavailable; using unknown.",
-            {"reason": "INSPECTION_TYPE_LLM_FALLBACK"},
-        )
-        logger.warning("inspection_type_llm_failed", extra={"error": str(e)})
-        return "unknown"
+    return with_ai_fallback_sync(
+        "inspection_type",
+        _call,
+        lambda: "unknown",
+        model=model,
+        message="Inspection type model unavailable; using unknown.",
+    )
 
 
 def _extract_outcomes_llm(
@@ -702,13 +716,29 @@ def _extract_outcomes_llm(
     Use LLM to extract outcome (pass/fail/mixed/unknown) and short notes from evidence.
     Returns (outcome, notes).
     """
+    from observability.degraded import mark_degraded, with_ai_fallback_sync
+
     try:
         from config import settings
         from openai import OpenAI
     except ImportError:
+        mark_degraded(
+            "AI_DEGRADED",
+            "Outcome model unavailable; using unknown outcome.",
+            feature="inspection_outcome",
+            error_type="ImportError",
+        )
         return "unknown", ""
 
+    model = settings.openai_chat_model
     if not getattr(settings, "openai_api_key", None):
+        mark_degraded(
+            "AI_DEGRADED",
+            "Outcome model unavailable; using unknown outcome.",
+            feature="inspection_outcome",
+            model=model,
+            error_type="MissingAPIKey",
+        )
         return "unknown", ""
 
     client = OpenAI(api_key=settings.openai_api_key)
@@ -726,9 +756,9 @@ Respond in exactly this format:
 OUTCOME: <pass|fail|mixed|unknown>
 NOTES: <short summary, 1-2 sentences>"""
 
-    try:
+    def _call() -> tuple[str, str]:
         resp = client.chat.completions.create(
-            model=settings.openai_chat_model,
+            model=model,
             messages=[{"role": "user", "content": prompt}],
             max_tokens=256,
         )
@@ -742,16 +772,14 @@ NOTES: <short summary, 1-2 sentences>"""
         if "notes:" in raw:
             notes = raw.split("notes:")[-1].strip().split("\n")[0].strip()[:500]
         return outcome, notes
-    except Exception as e:
-        from observability.degraded import mark_degraded
 
-        mark_degraded(
-            "AI_DEGRADED",
-            "Outcome model unavailable; using unknown outcome.",
-            {"reason": "OUTCOME_LLM_FALLBACK"},
-        )
-        logger.warning("extract_outcomes_llm_failed", extra={"error": str(e)})
-        return "unknown", ""
+    return with_ai_fallback_sync(
+        "inspection_outcome",
+        _call,
+        lambda: ("unknown", ""),
+        model=model,
+        message="Outcome model unavailable; using unknown outcome.",
+    )
 
 def _should_create_finding(outcome: str, confidence: Optional[float]) -> bool:
     """

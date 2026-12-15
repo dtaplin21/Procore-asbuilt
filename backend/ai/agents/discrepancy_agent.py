@@ -73,8 +73,20 @@ async def _openai_check_notes_conflict(
     procore_rag_snippets: list[str],
 ) -> Optional[tuple[str, str]]:
     """Ask OpenAI whether Asbuilt inspector notes contradict Procore inspection/attachment context."""
+    from observability.degraded import mark_degraded, with_ai_fallback
+
     api_key = settings.openai_api_key
-    if not api_key or not app_notes.strip() or not procore_rag_snippets:
+    model = settings.openai_chat_model
+    if not app_notes.strip() or not procore_rag_snippets:
+        return None
+    if not api_key:
+        mark_degraded(
+            "AI_DEGRADED",
+            "AI notes unavailable; showing rule-based results.",
+            feature="discrepancy_notes",
+            model=model,
+            error_type="MissingAPIKey",
+        )
         return None
 
     prompt = (
@@ -86,7 +98,8 @@ async def _openai_check_notes_conflict(
         f"Procore-Asbuilt notes: {app_notes}\n\n"
         "Procore RAG context:\n" + "\n---\n".join(procore_rag_snippets[:4])
     )
-    try:
+
+    async def _call() -> Optional[tuple[str, str]]:
         async with httpx.AsyncClient(timeout=20.0) as client:
             resp = await client.post(
                 "https://api.openai.com/v1/chat/completions",
@@ -95,7 +108,7 @@ async def _openai_check_notes_conflict(
                     "Content-Type": "application/json",
                 },
                 json={
-                    "model": "gpt-4o-mini",
+                    "model": model,
                     "temperature": 0,
                     "response_format": {"type": "json_object"},
                     "messages": [
@@ -115,16 +128,14 @@ async def _openai_check_notes_conflict(
             if details:
                 return title, details
         return None
-    except Exception as exc:
-        from observability.degraded import mark_degraded
 
-        mark_degraded(
-            "AI_DEGRADED",
-            "Notes conflict check skipped.",
-            {"reason": "NOTES_CONFLICT_CHECK_SKIPPED"},
-        )
-        logger.warning("Discrepancy Agent notes conflict check skipped (OpenAI error): %s", exc)
-        return None
+    return await with_ai_fallback(
+        "discrepancy_notes",
+        _call,
+        lambda: None,
+        model=model,
+        message="AI notes unavailable; showing rule-based results.",
+    )
 
 
 def _upsert_discrepancy(

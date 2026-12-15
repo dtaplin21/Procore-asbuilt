@@ -11,7 +11,7 @@ from typing import Optional, List, Literal, Any, Dict
 from datetime import datetime, date
 
 from api.schemas.frontend_safe import sanitize_frontend_dict
-from errors import public_error_message
+from errors import job_error_payload, public_error_message
 
 # User Schemas
 class UserBase(BaseModel):
@@ -1431,6 +1431,12 @@ class JobCreate(BaseModel):
     job_type: str
     input_data: dict
 
+class JobError(BaseModel):
+    code: str
+    message: str
+    details: Optional[dict[str, Any]] = None
+
+
 class JobResponse(BaseModel):
     id: int
     user_id: int
@@ -1441,15 +1447,50 @@ class JobResponse(BaseModel):
     input_data: Optional[dict] = None
     output_url: Optional[str] = None
     error_message: Optional[str] = None
+    error: Optional[JobError] = None
     created_at: datetime
 
-    @field_validator("error_message", mode="before")
+    @model_validator(mode="before")
     @classmethod
-    def _public_job_error(cls, value: Any) -> Optional[str]:
-        if value is None:
-            return None
-        return public_error_message(str(value))
-    
+    def _attach_job_error(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            status = data.get("status")
+            error_code = data.get("error_code")
+            error_message = data.get("error_message")
+            error_details = data.get("error_details")
+            payload = data
+        else:
+            status = getattr(data, "status", None)
+            error_code = getattr(data, "error_code", None)
+            error_message = getattr(data, "error_message", None)
+            error_details = getattr(data, "error_details", None)
+            payload = {
+                "id": getattr(data, "id", None),
+                "user_id": getattr(data, "user_id", None),
+                "company_id": getattr(data, "company_id", None),
+                "project_id": getattr(data, "project_id", None),
+                "job_type": getattr(data, "job_type", None),
+                "status": status,
+                "input_data": getattr(data, "input_data", None),
+                "output_url": getattr(data, "output_url", None),
+                "error_message": error_message,
+                "created_at": getattr(data, "created_at", None),
+                "started_at": getattr(data, "started_at", None),
+                "completed_at": getattr(data, "completed_at", None),
+            }
+        failure = job_error_payload(
+            status=str(status) if status is not None else None,
+            error_code=str(error_code) if error_code else None,
+            error_message=str(error_message) if error_message is not None else None,
+            error_details=error_details if isinstance(error_details, dict) else None,
+        )
+        if failure is not None:
+            payload["error"] = failure
+            payload["error_message"] = failure.get("message")
+        elif error_message is not None:
+            payload["error_message"] = public_error_message(str(error_message))
+        return payload
+
     class Config:
         from_attributes = True
 

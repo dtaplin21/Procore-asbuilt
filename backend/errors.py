@@ -99,15 +99,15 @@ ERROR_REGISTRY: Dict[str, Dict[str, Any]] = {
     "UPSTREAM_UNREACHABLE": {"status": 502, "source": "server"},
     "UPSTREAM_ERROR": {"status": 502, "source": "server"},
     "EXTERNAL_SERVICE_ERROR": {"status": 502, "source": "server"},
-    "INSPECTION_NO_CANDIDATES": {"status": None, "source": "server"},
-    "INSPECTION_NO_FUSED_WINNER": {"status": None, "source": "server"},
-    "INSPECTION_NO_ANCHOR_BBOX": {"status": None, "source": "server"},
-    "INSPECTION_NO_MASTER_SHEET_LINE": {"status": None, "source": "server"},
-    "INSPECTION_NO_ANCHOR_INTERSECTING_LINE": {"status": None, "source": "server"},
-    "INSPECTION_INVALID_SCOPE": {"status": None, "source": "server"},
-    "MASTER_SHEET_GRAPH_MISSING": {"status": None, "source": "server"},
-    "MASTER_SHEET_LINES_NOT_PLACABLE": {"status": None, "source": "server"},
-    "INSPECTION_PLACEMENT_FAILED": {"status": None, "source": "server"},
+    "INSPECTION_NO_CANDIDATES": {"status": 422, "source": "server"},
+    "INSPECTION_NO_FUSED_WINNER": {"status": 422, "source": "server"},
+    "INSPECTION_NO_ANCHOR_BBOX": {"status": 422, "source": "server"},
+    "INSPECTION_NO_MASTER_SHEET_LINE": {"status": 422, "source": "server"},
+    "INSPECTION_NO_ANCHOR_INTERSECTING_LINE": {"status": 422, "source": "server"},
+    "INSPECTION_INVALID_SCOPE": {"status": 422, "source": "server"},
+    "MASTER_SHEET_GRAPH_MISSING": {"status": 422, "source": "server"},
+    "MASTER_SHEET_LINES_NOT_PLACABLE": {"status": 422, "source": "server"},
+    "INSPECTION_PLACEMENT_FAILED": {"status": 422, "source": "server"},
     "JOB_FAILED": {"status": None, "source": "server"},
     "JOB_TIMEOUT": {"status": None, "source": "server"},
     "AI_UNAVAILABLE": {"status": 503, "source": "server"},
@@ -263,6 +263,25 @@ class AIUnavailable(AppError):
     status_code, code, default_message = 503, "AI_UNAVAILABLE", "The AI service is unavailable. Try again shortly."
 
 
+class InspectionPlacementError(AppError):
+    """Strict-mode placement failure. ``code`` is the specific placement code."""
+
+    status_code, code, default_message = 422, "INSPECTION_PLACEMENT_FAILED", "Inspection placement could not be completed."
+
+    def __init__(
+        self,
+        code: str,
+        message: str,
+        *,
+        details: dict[str, Any] | None = None,
+    ) -> None:
+        super().__init__(message, code=code, details=details, status_code=422)
+
+    def format_message(self) -> str:
+        """Legacy ``[CODE] message`` form for logs and older callers."""
+        return f"[{self.code}] {self.message}"
+
+
 def app_error(
     status_code: int,
     message: str,
@@ -343,28 +362,73 @@ def _is_timeout(exc: BaseException) -> bool:
     return "timeout" in name or name == "deadlineexceeded"
 
 
-def structured_job_error(exc: BaseException) -> str:
-    """Persist a job failure as JSON with code, message, and details."""
+def job_failure_fields(exc: BaseException) -> dict[str, Any]:
+    """User-facing job failure fields. Raw exception text stays in logs only."""
     if isinstance(exc, AppError):
-        payload = {"code": exc.code, "message": exc.message, "details": exc.details or {}}
-    elif _is_timeout(exc):
-        payload = {
-            "code": "JOB_TIMEOUT",
-            "message": "Job timed out",
-            "details": {"error_class": exc.__class__.__name__},
+        return {
+            "code": exc.code,
+            "message": exc.message,
+            "details": dict(exc.details or {}),
         }
-    else:
-        code = getattr(exc, "code", None)
-        message = getattr(exc, "message", None)
-        if isinstance(code, str) and code and isinstance(message, str) and message:
-            payload = {"code": code, "message": message, "details": {}}
-        else:
-            payload = {
-                "code": "JOB_FAILED",
-                "message": "Job failed",
-                "details": {"error_class": exc.__class__.__name__},
-            }
+    if _is_timeout(exc):
+        return {
+            "code": "JOB_TIMEOUT",
+            "message": "The job timed out.",
+            "details": {"exception_type": exc.__class__.__name__},
+        }
+    return {
+        "code": "JOB_FAILED",
+        "message": "The job failed unexpectedly.",
+        "details": {"exception_type": exc.__class__.__name__},
+    }
+
+
+def structured_job_error(exc: BaseException) -> str:
+    """Persist a job/run failure as JSON with code, message, and details."""
+    payload = job_failure_fields(exc)
     return json.dumps(payload, separators=(",", ":"))
+
+
+def parse_stored_failure(raw: Optional[str]) -> Optional[Dict[str, Any]]:
+    """Parse a legacy JSON failure blob into ``{code, message, details}``."""
+    if raw is None:
+        return None
+    text = str(raw).strip()
+    if not text.startswith("{"):
+        return {"code": "JOB_FAILED", "message": text, "details": {}}
+    try:
+        parsed = json.loads(text)
+    except json.JSONDecodeError:
+        return {"code": "JOB_FAILED", "message": text, "details": {}}
+    if not isinstance(parsed, dict):
+        return {"code": "JOB_FAILED", "message": text, "details": {}}
+    code = parsed.get("code")
+    message = parsed.get("message")
+    details = parsed.get("details")
+    return {
+        "code": code if isinstance(code, str) and code else "JOB_FAILED",
+        "message": message if isinstance(message, str) and message.strip() else "Job failed",
+        "details": details if isinstance(details, dict) else {},
+    }
+
+
+def job_error_payload(
+    *,
+    status: Optional[str] = None,
+    error_code: Optional[str] = None,
+    error_message: Optional[str] = None,
+    error_details: Optional[Dict[str, Any]] = None,
+) -> Optional[Dict[str, Any]]:
+    """Build the API failure object for a job row."""
+    if error_code:
+        return {
+            "code": error_code,
+            "message": (error_message or "Job failed").strip() or "Job failed",
+            "details": dict(error_details or {}),
+        }
+    if status == "failed" or error_message:
+        return parse_stored_failure(error_message)
+    return None
 
 
 def stored_failure(code: str, message: str, details: Optional[Dict[str, Any]] = None) -> str:

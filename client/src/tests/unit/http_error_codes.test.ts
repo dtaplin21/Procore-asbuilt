@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+const { toast } = vi.hoisted(() => ({ toast: vi.fn() }));
+
+vi.mock("@/hooks/use-toast", () => ({
+  toast,
+  useToast: () => ({ toast }),
+}));
+
 import { apiFetch, requestJson } from "@/lib/api/http";
 import { ApiError } from "@/lib/errors";
 
@@ -7,6 +14,7 @@ describe("client error codes", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+    toast.mockClear();
   });
 
   it("maps a thrown fetch to NETWORK_ERROR", async () => {
@@ -60,5 +68,44 @@ describe("client error codes", () => {
     await expect(requestJson("/api/projects")).rejects.toMatchObject({
       code: "INVALID_RESPONSE",
     });
+  });
+
+  it("toasts a non-blocking notice when meta.degraded is true", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            ok: true,
+            meta: {
+              degraded: true,
+              warnings: [
+                {
+                  code: "AI_DEGRADED",
+                  feature: "discrepancy_notes",
+                  message: "AI notes unavailable; showing rule-based results.",
+                },
+              ],
+            },
+          }),
+          {
+            status: 200,
+            headers: {
+              "content-type": "application/json",
+              "x-degraded": "AI_DEGRADED",
+            },
+          },
+        ),
+      ),
+    );
+
+    const data = await requestJson<{ ok: boolean }>("/api/projects");
+    expect(data.ok).toBe(true);
+    expect(toast).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "AI degraded",
+        description: "AI notes unavailable; showing rule-based results.",
+      }),
+    );
   });
 });

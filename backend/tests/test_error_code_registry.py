@@ -40,5 +40,16 @@ def test_client_only_codes_are_never_server_codes():
 
 
 def test_job_timeout_and_generic_failure_codes():
+    from errors import job_failure_fields
+
+    timeout = job_failure_fields(TimeoutError("worker"))
+    assert timeout["code"] == "JOB_TIMEOUT"
+    assert timeout["message"] == "The job timed out."
+    assert "worker" not in timeout["message"]
+
+    failed = job_failure_fields(RuntimeError("boom"))
+    assert failed["code"] == "JOB_FAILED"
+    assert failed["message"] == "The job failed unexpectedly."
+    assert "boom" not in failed["message"]
     assert '"code":"JOB_TIMEOUT"' in structured_job_error(TimeoutError("worker"))
     assert '"code":"JOB_FAILED"' in structured_job_error(RuntimeError("boom"))

@@ -79,11 +79,23 @@ def cosine_similarity(a: list[float], b: list[float]) -> float:
 
 async def embed_text(text: str) -> Optional[list[float]]:
     """Compute an embedding vector using OpenAI ``text-embedding-3-small`` when configured."""
+    from observability.degraded import mark_degraded, with_ai_fallback
+
     api_key = settings.openai_api_key
     trimmed = text.strip()
-    if not api_key or not trimmed:
+    if not trimmed:
         return None
-    try:
+    if not api_key:
+        mark_degraded(
+            "AI_DEGRADED",
+            "Embedding search unavailable; using lexical ranking.",
+            feature="rag_embeddings",
+            model=EMBEDDING_MODEL,
+            error_type="MissingAPIKey",
+        )
+        return None
+
+    async def _call() -> Optional[list[float]]:
         async with httpx.AsyncClient(timeout=20.0) as client:
             resp = await client.post(
                 "https://api.openai.com/v1/embeddings",
@@ -100,16 +112,14 @@ async def embed_text(text: str) -> Optional[list[float]]:
             data = resp.json()
         vec = data["data"][0]["embedding"]
         return [float(x) for x in vec] if isinstance(vec, list) else None
-    except Exception as exc:
-        from observability.degraded import mark_degraded
 
-        mark_degraded(
-            "AI_DEGRADED",
-            "Embedding search unavailable; using lexical ranking.",
-            {"reason": "RAG_EMBEDDING_FALLBACK"},
-        )
-        logger.warning("RAG embedding fallback (OpenAI embeddings error): %s", exc)
-        return None
+    return await with_ai_fallback(
+        "rag_embeddings",
+        _call,
+        lambda: None,
+        model=EMBEDDING_MODEL,
+        message="Embedding search unavailable; using lexical ranking.",
+    )
 
 
 def _flatten_field_value(value: Any) -> str:
@@ -437,13 +447,16 @@ async def retrieve_rag_context(
         fn = embed_fn or embed_text
         query_vec = await fn(f"{inspection_number or ''} {query}".strip())
         if query_vec is None:
-            from observability.degraded import mark_degraded
+            from observability.degraded import has_degraded_feature, mark_degraded
 
-            mark_degraded(
-                "AI_DEGRADED",
-                "Embedding search unavailable; using lexical ranking.",
-                {"reason": "RAG_EMBEDDING_FALLBACK"},
-            )
+            if not has_degraded_feature("rag_embeddings"):
+                mark_degraded(
+                    "AI_DEGRADED",
+                    "Embedding search unavailable; using lexical ranking.",
+                    feature="rag_embeddings",
+                    model=EMBEDDING_MODEL,
+                    error_type="EmbeddingUnavailable",
+                )
 
     hits: list[RagHit] = []
     for doc in docs:

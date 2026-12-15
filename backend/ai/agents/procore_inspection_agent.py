@@ -58,7 +58,7 @@ class InspectionMatchResult:
     matched: Optional[ProcoreAccountInspection]
     status: str  # matched | unmatched | ambiguous | error
     confidence: Optional[float]
-    method: str  # exact_number | normalized_number | rag_disambiguated | ai_agent | none
+    method: str  # exact_number | normalized_number | rag_disambiguated | rag_lexical_fallback | ai_agent | none
     reason: str
 
 
@@ -179,8 +179,20 @@ async def _openai_match_inspection(
     candidates: list[ProcoreAccountInspection],
 ) -> Optional[tuple[str, float, str]]:
     """Ask OpenAI to match an app inspection number + notes to a Procore inspection candidate."""
+    from observability.degraded import mark_degraded, with_ai_fallback
+
     api_key = settings.openai_api_key
-    if not api_key or not candidates:
+    model = settings.openai_chat_model
+    if not candidates:
+        return None
+    if not api_key:
+        mark_degraded(
+            "AI_DEGRADED",
+            "AI inspection matcher unavailable; using deterministic match.",
+            feature="procore_inspection_matcher",
+            model=model,
+            error_type="MissingAPIKey",
+        )
         return None
 
     candidate_payload = [
@@ -217,7 +229,7 @@ async def _openai_match_inspection(
         f"Procore candidates:\n{json.dumps(candidate_payload)}"
     )
 
-    try:
+    async def _call() -> Optional[tuple[str, float, str]]:
         async with httpx.AsyncClient(timeout=20.0) as client:
             resp = await client.post(
                 "https://api.openai.com/v1/chat/completions",
@@ -226,7 +238,7 @@ async def _openai_match_inspection(
                     "Content-Type": "application/json",
                 },
                 json={
-                    "model": "gpt-4o-mini",
+                    "model": model,
                     "temperature": 0,
                     "response_format": {"type": "json_object"},
                     "messages": [
@@ -249,16 +261,14 @@ async def _openai_match_inspection(
         confidence = max(0.0, min(1.0, confidence))
         reason = str(parsed.get("reason") or "Matched by AI agent.").strip()
         return str(matched_id), confidence, reason
-    except Exception as exc:
-        from observability.degraded import mark_degraded
 
-        mark_degraded(
-            "AI_DEGRADED",
-            "AI inspection matcher unavailable; using deterministic match.",
-            {"reason": "PROCORE_MATCH_AI_FALLBACK"},
-        )
-        logger.warning("Procore AI inspection matcher fallback (OpenAI error): %s", exc)
-        return None
+    return await with_ai_fallback(
+        "procore_inspection_matcher",
+        _call,
+        lambda: None,
+        model=model,
+        message="AI inspection matcher unavailable; using deterministic match.",
+    )
 
 
 def _prefer_project(
@@ -369,11 +379,19 @@ async def match_inspection_number_to_procore(
             best_score, best_cand = scored_shared[0]
             second_score = scored_shared[1][0]
             if best_score >= 0.35 and (best_score - second_score) >= 0.08:
+                from observability.degraded import has_degraded_feature
+
+                # Lexical-only ranking after embedding fallback must not look model-backed.
+                method = (
+                    "rag_lexical_fallback"
+                    if has_degraded_feature("rag_embeddings")
+                    else "rag_disambiguated"
+                )
                 return InspectionMatchResult(
                     best_cand,
                     "matched",
                     min(0.95, max(0.75, round(best_score, 2))),
-                    "rag_disambiguated",
+                    method,
                     f"Disambiguated #{target} via Cross-System RAG context to '{best_cand.name or best_cand.procore_inspection_id}'.",
                 )
 

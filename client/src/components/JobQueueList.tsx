@@ -1,5 +1,6 @@
 import React from "react";
 import type { JobResponse } from "@shared/schema";
+import { getErrorMessage } from "@/lib/errors";
 
 type JobQueueListProps = {
   jobs: JobResponse[];
@@ -69,9 +70,9 @@ export default function JobQueueList({
             </div>
           )}
 
-          {job.error_message && (
+          {(job.error || job.error_message) && (
             <div className="mt-2 text-sm text-red-600">
-              Error: {job.error_message}
+              Error: {getErrorMessage(job.error ?? { message: job.error_message })}
             </div>
           )}
         </div>

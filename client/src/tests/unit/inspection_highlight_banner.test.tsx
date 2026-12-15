@@ -62,6 +62,28 @@ describe("InspectionHighlightBanner with Procore view", () => {
     );
   });
 
+  it("labels lexical-fallback matches distinctly from AI matches", () => {
+    const { rerender } = render(
+      <InspectionHighlightBanner
+        markup={sampleMarkup}
+        procoreLink={{ ...matchedLink, matchMethod: "rag_lexical_fallback" }}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("procore-match-summary")).toHaveTextContent(
+      "lexical fallback",
+    );
+
+    rerender(
+      <InspectionHighlightBanner
+        markup={sampleMarkup}
+        procoreLink={{ ...matchedLink, matchMethod: "ai_agent" }}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("procore-match-summary")).toHaveTextContent("AI match");
+  });
+
   it("disables Procore view when unmatched or when URL is not http(s)", () => {
     render(
       <InspectionHighlightBanner

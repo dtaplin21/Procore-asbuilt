@@ -5,6 +5,34 @@
 
 import { apiUrl } from "@/lib/api/base_url";
 import { ApiError } from "@/lib/errors";
+import { toast } from "@/hooks/use-toast";
+
+type DegradedWarning = {
+  code?: string;
+  feature?: string;
+  message?: string;
+};
+
+function notifyIfDegraded(response: Response, data: unknown): void {
+  const record = asRecord(data);
+  const meta = asRecord(record?.meta);
+  const degraded =
+    meta?.degraded === true || Boolean(response.headers.get("x-degraded")?.trim());
+  if (!degraded) return;
+
+  const warnings = Array.isArray(meta?.warnings) ? (meta.warnings as unknown[]) : [];
+  const first = warnings
+    .map((item) => asRecord(item) as DegradedWarning | null)
+    .find((item) => item && typeof item.message === "string" && item.message.trim());
+  const description =
+    (first?.message && first.message.trim()) ||
+    "AI service used a fallback; results may be less accurate.";
+
+  toast({
+    title: "AI degraded",
+    description,
+  });
+}
 
 function networkError(cause: unknown): ApiError {
   if (typeof navigator !== "undefined" && navigator.onLine === false) {
@@ -167,6 +195,7 @@ export async function requestJson<T>(
         requestId: response.headers.get("x-request-id") ?? undefined,
       });
     }
+    notifyIfDegraded(response, data);
     return data as T;
   } catch (cause) {
     if (cause instanceof ApiError) throw cause;

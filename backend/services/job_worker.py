@@ -16,7 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from database import SessionLocal
-from errors import structured_job_error
+from errors import AppError, job_failure_fields
 from models.models import JobQueue
 from observability.logging_config import configure_logging
 from observability.workflow_logging import log_job_status_transition
@@ -27,7 +27,6 @@ from services.drawing_render_jobs import (
 )
 from services.drawing_index_jobs import (
     JOB_TYPE as DRAWING_INDEX_JOB_TYPE,
-    maybe_enqueue_drawing_index_job,
     process_drawing_index_job,
 )
 from services.inspection_matching_jobs import (
@@ -121,12 +120,21 @@ def _mark_job_completed(db: Session, job_id: int) -> None:
     db.commit()
 
 
-def _mark_job_failed(db: Session, job_id: int, error_message: str) -> None:
+def _mark_job_failed(
+    db: Session,
+    job_id: int,
+    *,
+    code: str,
+    message: str,
+    details: dict[str, Any] | None = None,
+) -> None:
     db.query(JobQueue).filter(JobQueue.id == job_id).update(
         {
             "status": "failed",
             "completed_at": datetime.now(timezone.utc),
-            "error_message": error_message,
+            "error_message": message,
+            "error_code": code,
+            "error_details": details or {},
         }
     )
     db.commit()
@@ -141,12 +149,14 @@ async def process_one_job() -> bool:
             return False
 
         job_id = cast(int, job.id)
-        job_type = job.job_type
+        job_type = cast(str, job.job_type)
         logger.info("Processing job %s (type=%s)", job_id, job_type)
 
+        failed = False
+        failure: dict[str, Any] | None = None
+        previous_status = cast(str | None, job.status)
         try:
             await handle_job(job)
-            previous_status = cast(str | None, job.status)
             _mark_job_completed(db, job_id)
             log_job_status_transition(
                 project_id=cast(int, job.project_id),
@@ -155,32 +165,71 @@ async def process_one_job() -> bool:
                 previous_status=previous_status,
             )
             logger.info("Job %s completed", job_id)
-        except Exception as exc:
-            previous_status = cast(str | None, job.status)
-            stored_error = structured_job_error(exc)
-            if job_type == JOB_TYPE_INSPECTION_MATCH:
-                input_data = cast(dict[str, Any] | None, job.input_data)
-                if input_data:
-                    finalize_inspection_run_for_job_failure(input_data, stored_error)
-            _mark_job_failed(db, job_id, stored_error)
+        except AppError as exc:
+            failed = True
+            failure = job_failure_fields(exc)
+            _mark_job_failed(
+                db,
+                job_id,
+                code=str(failure["code"]),
+                message=str(failure["message"]),
+                details=cast(dict[str, Any] | None, failure.get("details")),
+            )
             log_job_status_transition(
                 project_id=cast(int, job.project_id),
                 job_id=job_id,
                 status="failed",
                 previous_status=previous_status,
             )
-            logger.exception(
-                "Job %s failed: %s",
-                job_id,
-                exc,
+            logger.warning(
+                "job_failed",
                 extra={
-                    "project_id": cast(int, job.project_id),
+                    "code": failure["code"],
                     "job_id": job_id,
-                    # Persisted status is failed (ORM instance may not be refreshed after bulk update)
+                    "job_type": job_type,
+                    "project_id": cast(int, job.project_id),
+                    "status": "failed",
+                    "error_class": exc.__class__.__name__,
+                    "internal_message": exc.message,
+                },
+            )
+        except Exception as exc:
+            failed = True
+            failure = job_failure_fields(exc)
+            logger.exception(
+                "job_failed",
+                extra={
+                    "code": failure["code"],
+                    "job_id": job_id,
+                    "job_type": job_type,
+                    "project_id": cast(int, job.project_id),
                     "status": "failed",
                     "error_class": exc.__class__.__name__,
                 },
             )
+            _mark_job_failed(
+                db,
+                job_id,
+                code=str(failure["code"]),
+                message=str(failure["message"]),
+                details=cast(dict[str, Any] | None, failure.get("details")),
+            )
+            log_job_status_transition(
+                project_id=cast(int, job.project_id),
+                job_id=job_id,
+                status="failed",
+                previous_status=previous_status,
+            )
+        finally:
+            if failed and job_type == JOB_TYPE_INSPECTION_MATCH:
+                input_data = cast(dict[str, Any] | None, job.input_data)
+                if input_data and failure is not None:
+                    finalize_inspection_run_for_job_failure(
+                        input_data,
+                        code=str(failure["code"]),
+                        message=str(failure["message"]),
+                        details=cast(dict[str, Any] | None, failure.get("details")),
+                    )
 
         return True
     finally:

@@ -770,6 +770,12 @@ export interface ProcoreWritebackResponse {
 }
 
 // Job Queue (matches backend JobResponse)
+export type JobError = {
+  code: string;
+  message: string;
+  details?: Record<string, unknown> | null;
+};
+
 export type JobResponse = {
   id: number;
   user_id?: number | null;
@@ -782,6 +788,7 @@ export type JobResponse = {
   started_at?: string | null;
   completed_at?: string | null;
   error_message?: string | null;
+  error?: JobError | null;
   created_at?: string | null;
   updated_at?: string | null;
 };

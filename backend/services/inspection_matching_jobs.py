@@ -604,7 +604,11 @@ def _latest_overlay_id(
 
 def finalize_inspection_run_for_job_failure(
     payload: dict[str, Any],
-    error_message: str,
+    error_message: str | None = None,
+    *,
+    code: str = "JOB_FAILED",
+    message: str | None = None,
+    details: dict[str, Any] | None = None,
 ) -> None:
     """Mark the run failed using a fresh DB session (safe after ORM rollback)."""
     run_id = _parse_optional_int(payload.get("inspection_run_id"))
@@ -614,8 +618,9 @@ def finalize_inspection_run_for_job_failure(
     from database import SessionLocal
     from services.inspection_run_progress import fail_run_progress
 
-    stored = stored_failure("JOB_FAILED", error_message)
-    fail_run_progress(run_id, public_error_message(stored) or "Job failed")
+    resolved_message = message or error_message or "Job failed"
+    stored = stored_failure(code, resolved_message, details)
+    fail_run_progress(run_id, public_error_message(stored) or resolved_message)
 
     db = SessionLocal()
     try:
@@ -763,16 +768,8 @@ def run_inspection_match_job(payload: dict[str, Any], session: Session) -> Match
                 match_only=match_only,
                 chain_match=bool(payload.get("chain_match")),
             )
-    except Exception as exc:
+    except Exception:
         session.rollback()
-        from services.inspection_placement_errors import InspectionPlacementError
-
-        message = (
-            exc.format_message()
-            if isinstance(exc, InspectionPlacementError)
-            else str(exc)
-        )
-        finalize_inspection_run_for_job_failure(payload, message)
         raise
 
 

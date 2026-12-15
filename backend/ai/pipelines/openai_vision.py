@@ -68,19 +68,36 @@ def _vision_chat_completion(
     prompt: str,
     max_tokens: int = 4096,
 ) -> str:
+    from observability.degraded import mark_degraded, with_ai_fallback_sync
+
     try:
         from config import settings
         from openai import OpenAI
     except ImportError:
+        mark_degraded(
+            "AI_DEGRADED",
+            "Vision model unavailable; using empty OCR text.",
+            feature="openai_vision",
+            error_type="ImportError",
+        )
         return ""
 
+    model = settings.openai_vision_model
     if not getattr(settings, "openai_api_key", None):
+        mark_degraded(
+            "AI_DEGRADED",
+            "Vision model unavailable; using empty OCR text.",
+            feature="openai_vision",
+            model=model,
+            error_type="MissingAPIKey",
+        )
         return ""
 
     client = OpenAI(api_key=settings.openai_api_key)
-    try:
+
+    def _call() -> str:
         resp = client.chat.completions.create(
-            model=settings.openai_vision_model,
+            model=model,
             messages=[
                 {
                     "role": "user",
@@ -95,18 +112,15 @@ def _vision_chat_completion(
             ],
             max_tokens=max_tokens,
         )
-    except Exception as exc:
-        from observability.degraded import mark_degraded
+        return (resp.choices[0].message.content or "").strip()
 
-        mark_degraded(
-            "AI_DEGRADED",
-            "Vision model unavailable; using empty OCR text.",
-            {"reason": "OPENAI_VISION_FALLBACK"},
-        )
-        logger.warning("openai_vision_chat_failed", extra={"error": str(exc)})
-        return ""
-
-    return (resp.choices[0].message.content or "").strip()
+    return with_ai_fallback_sync(
+        "openai_vision",
+        _call,
+        lambda: "",
+        model=model,
+        message="Vision model unavailable; using empty OCR text.",
+    )
 
 
 def extract_plain_text_from_image(

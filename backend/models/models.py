@@ -176,6 +176,8 @@ class JobQueue(Base):
     started_at = Column(DateTime)
     completed_at = Column(DateTime)
     error_message = Column(Text)
+    error_code = Column(String, nullable=True, index=True)
+    error_details = Column(JSON, nullable=True)
     
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
     updated_at = Column(

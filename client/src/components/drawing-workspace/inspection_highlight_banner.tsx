@@ -152,6 +152,13 @@ export function InspectionHighlightBanner({
                 data-testid="procore-match-summary"
               >
                 Linked to {procoreLink.procoreInspectionName}
+                {procoreLink.matchMethod === "ai_agent"
+                  ? " (AI match)"
+                  : procoreLink.matchMethod === "rag_lexical_fallback"
+                    ? " (lexical fallback)"
+                    : procoreLink.matchMethod === "rag_disambiguated"
+                      ? " (RAG match)"
+                      : null}
               </span>
             ) : !hasProcoreUrl && procoreLink?.matchReason ? (
               <span
