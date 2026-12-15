@@ -446,7 +446,7 @@ export default function DrawingViewer({
         setSavingHighlight(false);
       }
     },
-    [create, draftStrokes, page, savingHighlight],
+    [create, draftStrokes, page, savingHighlight, setDraftStrokes, setSavingHighlight, setSaveError, setHighlightArmed, setErasingHighlight, inspectionLinksQuery, drawingDiscrepanciesQuery],
   );
 
   const resolvedProjectId = projectIdProp ?? drawing?.projectId ?? null;
