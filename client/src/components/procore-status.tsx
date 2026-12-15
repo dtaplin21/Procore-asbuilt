@@ -77,9 +77,15 @@ export function ProcoreStatus({ connection, onSync, compact = false }: ProcoreSt
         </div>
         <div className="text-sm text-muted-foreground mt-0.5">
           {connected ? (
-            <>
-              {projectsLinked} projects linked · Last sync: {formatLastSync(lastSyncedAt)}
-            </>
+            syncStatus === "enqueue_failed" ? (
+              <span className="text-amber-700">
+                {errorMessage || "Sync could not be queued. Tap Sync Now to retry."}
+              </span>
+            ) : (
+              <>
+                {projectsLinked} projects linked · Last sync: {formatLastSync(lastSyncedAt)}
+              </>
+            )
           ) : (
             errorMessage || "Connect to sync your projects"
           )}
@@ -88,7 +94,7 @@ export function ProcoreStatus({ connection, onSync, compact = false }: ProcoreSt
       
       {connected && onSync && (
         <Button 
-          variant="outline" 
+          variant={syncStatus === "enqueue_failed" ? "default" : "outline"}
           size="sm"
           onClick={onSync}
           disabled={syncStatus === "syncing"}
