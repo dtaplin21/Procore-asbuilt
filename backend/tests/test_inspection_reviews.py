@@ -10,6 +10,7 @@ import pytest
 from sqlalchemy.orm import Session
 
 from database import SessionLocal
+from errors import InspectionRunNotFound
 from models.models import (
     Company,
     Drawing,
@@ -163,7 +164,7 @@ def test_create_review_rejects_wrong_project_run(
     db.commit()
     db.refresh(other)
 
-    with pytest.raises(ValueError, match="Inspection run not found"):
+    with pytest.raises(InspectionRunNotFound, match="Inspection run not found"):
         storage.create_drawing_inspection_review(
             project_id=cast(int, other.id),
             inspection_run_id=cast(int, inspection_run.id),

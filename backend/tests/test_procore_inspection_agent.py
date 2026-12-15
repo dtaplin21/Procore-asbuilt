@@ -329,9 +329,10 @@ def test_api_routes_list_links_and_sync_status(db_session):
         assert body[0]["matchStatus"] == "matched"
         assert body[0]["procoreUrl"] == "https://app.procore.com/555/project/checklists/lists/9001"
 
-        # Without active ProcoreConnection, manual sync returns 400 cleanly
+        # Without active ProcoreConnection, manual sync returns not-connected
         sync_res = client.post("/api/procore/inspection-sync?project_id=1")
-        assert sync_res.status_code == 400
+        assert sync_res.status_code == 404
+        assert sync_res.json()["error"]["code"] == "PROCORE_NOT_CONNECTED"
 
         # Status endpoint reports disconnected cleanly
         status_res = client.get("/api/procore/inspection-sync/status?project_id=1")

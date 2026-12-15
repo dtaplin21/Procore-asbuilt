@@ -1,4 +1,4 @@
-from errors import AppError, app_error_from_http
+from errors import BadRequest
 from fastapi import Depends, Header, status
 from sqlalchemy.orm import Session
 from typing import Optional
@@ -8,7 +8,7 @@ from database import get_db
 
 def get_idempotency_key(idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key")) -> str:
     if not idempotency_key:
-        raise app_error_from_http(status_code=400, detail="Idempotency-Key header is required")
+        raise BadRequest("Idempotency-Key header is required")
     return idempotency_key
 
 

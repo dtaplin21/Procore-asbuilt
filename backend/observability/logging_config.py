@@ -4,6 +4,7 @@ import json
 import logging
 import logging.config
 import os
+import re
 import sys
 from datetime import datetime
 from typing import Any, Dict
@@ -19,6 +20,32 @@ class RequestIdFilter(logging.Filter):
     """
     def filter(self, record: logging.LogRecord) -> bool:
         record.request_id = get_request_id()  # may be None
+        if not getattr(record, "code", None):
+            record.code = getattr(record, "error_code", None)
+        if not getattr(record, "code", None):
+            message = record.getMessage()
+            record.code = message if message and " " not in message else "APP_LOG"
+        return True
+
+
+_QUERY_IN_URL = re.compile(r"((?:https?://|/)[^\s?]*)\?[^\s\"']*")
+
+
+def strip_query_string(value: str) -> str:
+    """Drop query parameters so OAuth code/state and tokens are not logged."""
+    return _QUERY_IN_URL.sub(r"\1", value)
+
+
+class QueryRedactionFilter(logging.Filter):
+    """Remove query strings from access-log arguments before they are formatted."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.args, tuple):
+            record.args = tuple(
+                strip_query_string(arg) if isinstance(arg, str) else arg for arg in record.args
+            )
+        elif isinstance(record.msg, str):
+            record.msg = strip_query_string(record.msg)
         return True
 
 
@@ -33,6 +60,7 @@ class JsonFormatter(logging.Formatter):
             "logger": record.name,
             "msg": record.getMessage(),
             "request_id": getattr(record, "request_id", None),
+            "code": getattr(record, "code", None),
         }
 
         # Include common extras if present (must match keys passed via logger.info(..., extra={...}))
@@ -152,6 +180,7 @@ def configure_logging() -> None:
 
         "filters": {
             "request_id": {"()": RequestIdFilter},
+            "redact_query": {"()": QueryRedactionFilter},
         },
 
         "formatters": {
@@ -163,7 +192,7 @@ def configure_logging() -> None:
                 "class": "logging.StreamHandler",
                 "level": log_level,
                 "formatter": "json",
-                "filters": ["request_id"],
+                "filters": ["request_id", "redact_query"],
                 "stream": sys.stdout,
             }
         },
@@ -177,8 +206,17 @@ def configure_logging() -> None:
         "loggers": {
             "uvicorn": {"level": log_level},
             "uvicorn.error": {"level": log_level},
-            "uvicorn.access": {"level": log_level, "handlers": ["stdout"], "propagate": False},
-            "httpx": {"level": log_level},
+            "uvicorn.access": {
+                "level": log_level,
+                "handlers": ["stdout"],
+                "filters": ["request_id", "redact_query"],
+                "propagate": False,
+            },
+            "httpx": {"level": "WARNING"},
+            "httpcore": {"level": "WARNING"},
+            "httpcore2": {"level": "WARNING"},
+            "openai": {"level": "WARNING"},
+            "urllib3": {"level": "WARNING"},
         },
     }
 

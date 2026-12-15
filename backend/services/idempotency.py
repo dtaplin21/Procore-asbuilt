@@ -6,6 +6,7 @@ from typing import Any, Optional, cast
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from errors import AppError, BadRequest
 from models.models import IdempotencyKey
 
 DEFAULT_TTL_MINUTES = 60
@@ -39,7 +40,7 @@ def begin_idempotent_operation(
 
     if existing is not None:
         if cast(str, existing.request_hash) != req_hash:
-            raise ValueError("Idempotency-Key was reused with a different request payload")
+            raise BadRequest("Idempotency-Key was reused with a different request payload")
         return existing, False
 
     row = IdempotencyKey(
@@ -63,7 +64,7 @@ def begin_idempotent_operation(
             .first()
         )
         if row is None:
-            raise ValueError("Idempotency race: row missing after IntegrityError")
+            raise AppError("Idempotency race: row missing after IntegrityError")
         return row, False
 
     db.refresh(row)
@@ -79,7 +80,7 @@ def finish_idempotent_operation(
 ) -> IdempotencyKey:
     row = db.query(IdempotencyKey).filter(IdempotencyKey.id == row_id).first()
     if row is None:
-        raise ValueError(f"Idempotency row not found: {row_id}")
+        raise AppError(f"Idempotency row not found: {row_id}")
     row.status = "completed"  # type: ignore[assignment]
     row.response_payload = response_payload  # type: ignore[assignment]
     row.resource_reference = resource_reference  # type: ignore[assignment]
@@ -97,7 +98,7 @@ def fail_idempotent_operation(
 ) -> IdempotencyKey:
     row = db.query(IdempotencyKey).filter(IdempotencyKey.id == row_id).first()
     if row is None:
-        raise ValueError(f"Idempotency row not found: {row_id}")
+        raise AppError(f"Idempotency row not found: {row_id}")
     row.status = "failed"  # type: ignore[assignment]
     row.response_payload = response_payload  # type: ignore[assignment]
     row.locked_until = None  # type: ignore[assignment]

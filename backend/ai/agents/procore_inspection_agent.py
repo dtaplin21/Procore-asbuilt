@@ -31,6 +31,7 @@ from ai.rag.procore_asbuilt_rag import (
     retrieve_rag_context,
 )
 from config import procore_web_base_url, settings
+from errors import ProcoreAuthExpired, ProcoreNotConnected, ProcoreRateLimited
 from models.drawing_markup import DrawingMarkup
 from models.models import Drawing, Project
 from models.procore_inspection_link import (
@@ -461,9 +462,13 @@ async def sync_procore_account_inspections(
                     project_id=proj_id,
                     company_id=procore_company_id,
                 )
+            except (ProcoreAuthExpired, ProcoreNotConnected, ProcoreRateLimited):
+                raise
             except Exception as exc:
+                from observability.side_effects import log_side_effect_failed
+
                 msg = f"project {proj_id}: {exc}"
-                logger.warning("Procore inspection sync skipped %s", msg)
+                log_side_effect_failed(logger, "PROCORE_INSPECTION_SYNC_SKIPPED", project_id=proj_id)
                 errors.append(msg)
                 continue
 

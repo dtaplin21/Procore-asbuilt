@@ -1,4 +1,4 @@
-from errors import AppError, app_error_from_http
+from errors import NotFound, ProjectNotFound
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Query
@@ -29,7 +29,7 @@ def create_evidence_record(
 
     project = storage.get_project(project_id)
     if project is None:
-        raise app_error_from_http(status_code=404, detail="Project not found")
+        raise ProjectNotFound("Project not found")
 
     record = storage.create_evidence_record_from_data(project_id=project_id, data=payload.model_dump())
     return record
@@ -45,7 +45,7 @@ def list_evidence_records(
 
     project = storage.get_project(project_id)
     if project is None:
-        raise app_error_from_http(status_code=404, detail="Project not found")
+        raise ProjectNotFound("Project not found")
 
     items, _ = storage.list_evidence_records(
         project_id=project_id,
@@ -65,7 +65,7 @@ def get_evidence_record(
 
     record = storage.get_evidence_record(project_id=project_id, evidence_id=evidence_id)
     if record is None:
-        raise app_error_from_http(status_code=404, detail="Evidence record not found")
+        raise NotFound("Evidence record not found")
 
     return record
 
@@ -85,7 +85,7 @@ def update_evidence_record(
         updates=payload.model_dump(exclude_unset=True),
     )
     if record is None:
-        raise app_error_from_http(status_code=404, detail="Evidence record not found")
+        raise NotFound("Evidence record not found")
 
     return record
 
@@ -100,7 +100,7 @@ def delete_evidence_record(
 
     deleted = storage.delete_evidence_record(project_id=project_id, evidence_id=evidence_id)
     if not deleted:
-        raise app_error_from_http(status_code=404, detail="Evidence record not found")
+        raise NotFound("Evidence record not found")
 
     return {"ok": True}
 
@@ -118,11 +118,11 @@ def link_evidence_to_drawings(
 
     project = storage.get_project(project_id)
     if project is None:
-        raise app_error_from_http(status_code=404, detail="Project not found")
+        raise ProjectNotFound("Project not found")
 
     record = storage.get_evidence_record(project_id=project_id, evidence_id=evidence_id)
     if record is None:
-        raise app_error_from_http(status_code=404, detail="Evidence record not found")
+        raise NotFound("Evidence record not found")
 
     links = storage.relink_evidence_to_drawings(
         project_id=project_id,
@@ -144,7 +144,7 @@ def list_evidence_drawing_links(
 
     project = storage.get_project(project_id)
     if project is None:
-        raise app_error_from_http(status_code=404, detail="Project not found")
+        raise ProjectNotFound("Project not found")
 
     links = storage.list_evidence_drawing_links(
         project_id=project_id,
@@ -167,11 +167,11 @@ def create_manual_evidence_drawing_link(
 
     project = storage.get_project(project_id)
     if project is None:
-        raise app_error_from_http(status_code=404, detail="Project not found")
+        raise ProjectNotFound("Project not found")
 
     record = storage.get_evidence_record(project_id=project_id, evidence_id=evidence_id)
     if record is None:
-        raise app_error_from_http(status_code=404, detail="Evidence record not found")
+        raise NotFound("Evidence record not found")
 
     link = storage.create_manual_evidence_drawing_link(
         project_id=project_id,

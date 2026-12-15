@@ -1,7 +1,7 @@
 """Drawing progress for workspace / dashboard (master sheet scope)."""
 
 from __future__ import annotations
-from errors import AppError, app_error_from_http
+from errors import DrawingNotFound
 
 from sqlalchemy.orm import Session
 
@@ -20,6 +20,9 @@ class DrawingProgressService:
         master_drawing_id: int,
     ) -> DrawingProgressSummary:
         if not self.storage.drawing_exists_in_project(project_id, master_drawing_id):
-            raise app_error_from_http(status_code=404, detail=f"Drawing {master_drawing_id} not found")
+            raise DrawingNotFound(
+                f"Drawing {master_drawing_id} not found",
+                details={"drawing_id": master_drawing_id, "project_id": project_id},
+            )
 
         return DrawingProgressSummary(master_drawing_id=master_drawing_id)

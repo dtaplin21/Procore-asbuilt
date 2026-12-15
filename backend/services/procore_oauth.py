@@ -8,7 +8,14 @@ from sqlalchemy.orm import Session
 from config import procore_api_base_url, procore_authorization_url, procore_token_url, settings
 from typing import Dict, Any, Optional, cast
 import secrets
-from errors import ExternalServiceError, ProcoreAuthExpired, ProcoreNotConnected, ProcoreOAuthError
+from errors import (
+    ExternalServiceError,
+    ProcoreAuthExpired,
+    ProcoreNotConnected,
+    ProcoreOAuthError,
+    ProcoreRateLimited,
+)
+from services.procore_client import raise_for_procore_status
 
 from models.models import Company
 from services.procore_connection_store import get_active_connection, upsert_connection
@@ -62,15 +69,20 @@ class ProcoreOAuth:
                     headers={"Content-Type": "application/x-www-form-urlencoded"},
                 )
 
-                response.raise_for_status()
+                if response.status_code >= 400:
+                    status = response.status_code
+                    details = {"upstream": "procore_oauth", "upstream_status": status}
+                    if status == 429:
+                        retry_after = (response.headers.get("retry-after") or "").strip() or None
+                        raise ProcoreRateLimited(
+                            headers={"Retry-After": retry_after} if retry_after else None,
+                            retry_after=retry_after,
+                            details=details,
+                        )
+                    if status in (400, 401, 403):
+                        raise ProcoreOAuthError(details=details)
+                    raise ExternalServiceError(message="Procore OAuth token exchange failed", details=details)
                 token_data = response.json()
-        except httpx.HTTPStatusError as e:
-            status = e.response.status_code
-            details = {"upstream": "procore_oauth", "upstream_status": status}
-            # Invalid code/redirect mismatch etc typically surface as 400
-            if status in (400, 401, 403):
-                raise ProcoreOAuthError(details=details) from e
-            raise ExternalServiceError(message="Procore OAuth token exchange failed", details=details) from e
         except httpx.RequestError as e:
             raise ExternalServiceError(message="Failed to reach Procore OAuth", details={"upstream": "procore_oauth"}) from e
         
@@ -108,16 +120,22 @@ class ProcoreOAuth:
                     headers={"Content-Type": "application/x-www-form-urlencoded"},
                 )
 
-                response.raise_for_status()
+                if response.status_code >= 400:
+                    status = response.status_code
+                    details = {"upstream": "procore_oauth", "upstream_status": status}
+                    if status == 401:
+                        raise ProcoreAuthExpired(details=details)
+                    if status == 429:
+                        retry_after = (response.headers.get("retry-after") or "").strip() or None
+                        raise ProcoreRateLimited(
+                            headers={"Retry-After": retry_after} if retry_after else None,
+                            retry_after=retry_after,
+                            details=details,
+                        )
+                    if status == 400:
+                        raise ProcoreOAuthError(message="Procore refresh token invalid", details=details)
+                    raise ExternalServiceError(message="Procore token refresh failed", details=details)
                 token_data = response.json()
-        except httpx.HTTPStatusError as e:
-            status = e.response.status_code
-            details = {"upstream": "procore_oauth", "upstream_status": status}
-            if status in (401, 403):
-                raise ProcoreAuthExpired(details=details) from e
-            if status == 400:
-                raise ProcoreOAuthError(message="Procore refresh token invalid", details=details) from e
-            raise ExternalServiceError(message="Procore token refresh failed", details=details) from e
         except httpx.RequestError as e:
             raise ExternalServiceError(message="Failed to reach Procore OAuth", details={"upstream": "procore_oauth"}) from e
         
@@ -149,17 +167,22 @@ class ProcoreOAuth:
     async def get_user_info(self, access_token: str) -> Dict[str, Any]:
         """Get current user info from Procore"""
         api_base = procore_api_base_url()
-        async with httpx.AsyncClient() as client:
-            response = await client.get(
-                f"{api_base}/rest/v1.0/me",
-                headers={
-                    "Authorization": f"Bearer {access_token}",
-                    "Content-Type": "application/json",
-                },
-            )
-            
-            response.raise_for_status()
-            return response.json()
+        try:
+            async with httpx.AsyncClient() as client:
+                response = await client.get(
+                    f"{api_base}/rest/v1.0/me",
+                    headers={
+                        "Authorization": f"Bearer {access_token}",
+                        "Content-Type": "application/json",
+                    },
+                )
+                raise_for_procore_status(response, endpoint="/me", method="GET")
+                return response.json()
+        except httpx.RequestError as e:
+            raise ExternalServiceError(
+                message="Failed to reach Procore",
+                details={"upstream": "procore", "endpoint": "/me", "method": "GET"},
+            ) from e
     
     async def sync_user_info(self, token_payload: Dict[str, Any]) -> Dict[str, Any]:
         """
@@ -172,33 +195,39 @@ class ProcoreOAuth:
         api_base = procore_api_base_url()
 
         # Get companies user belongs to
-        async with httpx.AsyncClient(timeout=30.0) as client:
-            companies_response = await client.get(
-                f"{api_base}/rest/v1.0/companies",
-                headers={
-                    "Authorization": f"Bearer {access_token}",
-                    "Content-Type": "application/json",
-                },
-            )
-            companies_response.raise_for_status()
-            companies = companies_response.json()
-
-            company_ids = [str(c["id"]) for c in companies]
-
-            project_ids = []
-            if companies:
-                first_procore_company_id = str(companies[0]["id"])
-                projects_response = await client.get(
-                    f"{api_base}/rest/v1.0/projects",
+        try:
+            async with httpx.AsyncClient(timeout=30.0) as client:
+                companies_response = await client.get(
+                    f"{api_base}/rest/v1.0/companies",
                     headers={
                         "Authorization": f"Bearer {access_token}",
-                        "Procore-Company-Id": first_procore_company_id,
                         "Content-Type": "application/json",
                     },
                 )
-                if projects_response.status_code == 200:
-                    projects = projects_response.json()
-                    project_ids = [str(p["id"]) for p in projects]
+                raise_for_procore_status(companies_response, endpoint="/companies", method="GET")
+                companies = companies_response.json()
+
+                company_ids = [str(c["id"]) for c in companies]
+
+                project_ids = []
+                if companies:
+                    first_procore_company_id = str(companies[0]["id"])
+                    projects_response = await client.get(
+                        f"{api_base}/rest/v1.0/projects",
+                        headers={
+                            "Authorization": f"Bearer {access_token}",
+                            "Procore-Company-Id": first_procore_company_id,
+                            "Content-Type": "application/json",
+                        },
+                    )
+                    if projects_response.status_code == 200:
+                        projects = projects_response.json()
+                        project_ids = [str(p["id"]) for p in projects]
+        except httpx.RequestError as e:
+            raise ExternalServiceError(
+                message="Failed to reach Procore",
+                details={"upstream": "procore", "endpoint": "/companies", "method": "GET"},
+            ) from e
 
         # Upsert Company rows (keyed by Company.procore_company_id)
         internal_company_id: Optional[int] = None

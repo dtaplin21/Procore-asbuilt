@@ -1,4 +1,4 @@
-from errors import AppError, app_error_from_http
+from errors import ProjectNotFound
 from typing import cast
 
 
@@ -27,7 +27,10 @@ class DrawingService:
     def list_project_drawings(self, project_id: int):
         project = self.storage.get_project(project_id)
         if not project:
-            raise app_error_from_http(status_code=404, detail=f"Project {project_id} not found")
+            raise ProjectNotFound(
+                f"Project {project_id} not found",
+                details={"project_id": project_id},
+            )
 
         drawings = self.storage.list_drawings_by_project(project_id)
 

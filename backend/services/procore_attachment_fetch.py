@@ -13,6 +13,8 @@ import httpx
 from sqlalchemy.orm import Session
 
 from config import procore_api_base_url, procore_token_url, settings
+from errors import ExternalServiceError
+from services.procore_client import raise_for_procore_status
 from models.models import Company, Project, ProcoreConnection
 
 logger = logging.getLogger(__name__)
@@ -87,9 +89,12 @@ def resolve_procore_attachment_download_url(
     try:
         access_token = _ensure_access_token(db, conn)
     except Exception:
-        logger.exception(
-            "procore_attachment_token_refresh_failed",
-            extra={"project_id": project_id},
+        from observability.side_effects import log_side_effect_failed
+
+        log_side_effect_failed(
+            logger,
+            "PROCORE_ATTACHMENT_TOKEN_REFRESH_FAILED",
+            project_id=project_id,
         )
         return None
 
@@ -142,19 +147,25 @@ def _ensure_access_token(db: Session, conn: ProcoreConnection) -> str:
         return cast(str, conn.access_token)
 
     refresh_token = cast(str, conn.refresh_token)
-    with httpx.Client(timeout=30.0) as client:
-        response = client.post(
-            procore_token_url(),
-            data={
-                "client_id": settings.procore_client_id,
-                "client_secret": settings.procore_client_secret,
-                "grant_type": "refresh_token",
-                "refresh_token": refresh_token,
-            },
-            headers={"Content-Type": "application/x-www-form-urlencoded"},
-        )
-        response.raise_for_status()
-        token_data = response.json()
+    try:
+        with httpx.Client(timeout=30.0) as client:
+            response = client.post(
+                procore_token_url(),
+                data={
+                    "client_id": settings.procore_client_id,
+                    "client_secret": settings.procore_client_secret,
+                    "grant_type": "refresh_token",
+                    "refresh_token": refresh_token,
+                },
+                headers={"Content-Type": "application/x-www-form-urlencoded"},
+            )
+            raise_for_procore_status(response, endpoint="/oauth/token", method="POST")
+            token_data = response.json()
+    except httpx.RequestError as e:
+        raise ExternalServiceError(
+            message="Failed to reach Procore",
+            details={"upstream": "procore", "endpoint": "/oauth/token", "method": "POST"},
+        ) from e
 
     expires_in = int(token_data.get("expires_in", 3600))
     expires_at = datetime.utcnow() + timedelta(seconds=expires_in)
@@ -212,11 +223,23 @@ def _url_from_submittal_attachments(
     attachment_id: str,
 ) -> str | None:
     with httpx.Client(timeout=30.0) as client:
-        response = client.get(
-            f"{base_url}/submittals/{submittal_log_id}/attachments",
-            params={"project_id": procore_project_id},
-            headers=headers,
-        )
+        try:
+            response = client.get(
+                f"{base_url}/submittals/{submittal_log_id}/attachments",
+                params={"project_id": procore_project_id},
+                headers=headers,
+            )
+        except httpx.RequestError as exc:
+            raise ExternalServiceError(
+                message="Failed to reach Procore",
+                details={"upstream": "procore", "endpoint": f"/submittals/{submittal_log_id}/attachments", "method": "GET"},
+            ) from exc
+        if response.status_code in (401, 429):
+            raise_for_procore_status(
+                response,
+                endpoint=f"/submittals/{submittal_log_id}/attachments",
+                method="GET",
+            )
         if response.status_code >= 400:
             return None
         payload = response.json()
@@ -243,11 +266,19 @@ def _url_from_file_endpoint(
     attachment_id: str,
 ) -> str | None:
     with httpx.Client(timeout=30.0) as client:
-        response = client.get(
-            f"{base_url}/files/{attachment_id}",
-            params={"project_id": procore_project_id},
-            headers=headers,
-        )
+        try:
+            response = client.get(
+                f"{base_url}/files/{attachment_id}",
+                params={"project_id": procore_project_id},
+                headers=headers,
+            )
+        except httpx.RequestError as exc:
+            raise ExternalServiceError(
+                message="Failed to reach Procore",
+                details={"upstream": "procore", "endpoint": f"/files/{attachment_id}", "method": "GET"},
+            ) from exc
+        if response.status_code in (401, 429):
+            raise_for_procore_status(response, endpoint=f"/files/{attachment_id}", method="GET")
         if response.status_code >= 400:
             return None
         payload = response.json()

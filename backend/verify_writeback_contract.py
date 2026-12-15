@@ -41,7 +41,7 @@ def main():
         print(f"Overlays: {len(overlays)}")
         print(f"Finding: {'Yes' if payload.get('finding') else 'No'}")
         print("\n[OK] All fields populated correctly.")
-    except ValueError as e:
+    except Exception as e:
         print(f"Error: {e}")
         sys.exit(1)
     finally:

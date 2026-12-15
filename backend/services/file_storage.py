@@ -1,5 +1,5 @@
 from __future__ import annotations
-from errors import AppError, app_error, app_error_from_http
+from errors import AppError, UploadInvalid, UploadTooLarge, UploadTypeNotAllowed
 
 import hashlib
 import os
@@ -35,7 +35,7 @@ def sha256_bytes(data: bytes) -> str:
 def read_and_validate_upload(file: UploadFile, category: str) -> tuple[bytes, str, str]:
     """Read and validate upload file. Returns (contents, content_type, original_name)."""
     if file.content_type not in ALLOWED_CONTENT_TYPES:
-        raise app_error(415, "Unsupported file type", code="UPLOAD_TYPE_NOT_ALLOWED")
+        raise UploadTypeNotAllowed("Unsupported file type")
     size = 0
     contents = b""
     while True:
@@ -44,7 +44,7 @@ def read_and_validate_upload(file: UploadFile, category: str) -> tuple[bytes, st
             break
         size += len(chunk)
         if size > MAX_UPLOAD_SIZE:
-            raise app_error(413, "File too large", code="UPLOAD_TOO_LARGE")
+            raise UploadTooLarge("File too large")
         contents += chunk
     return contents, file.content_type, file.filename or "upload"
 
@@ -61,14 +61,11 @@ def save_upload_from_bytes(
     key = f"projects/{project_id}/{category}/{uuid4().hex}_{sanitized}"
     dest_path = BASE_UPLOAD_DIR / key
     dest_path.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        with open(dest_path, "wb") as f:
-            f.write(contents)
-        from services import object_storage
+    with open(dest_path, "wb") as f:
+        f.write(contents)
+    from services import object_storage
 
-        object_storage.upload_bytes(key, contents, content_type=content_type)
-    except Exception as e:
-        raise app_error_from_http(status_code=500, detail=f"Failed to save upload: {str(e)}")
+    object_storage.upload_bytes(key, contents, content_type=content_type)
     return key
 
 
@@ -86,7 +83,7 @@ def save_upload(file: UploadFile, project_id: int, category: str) -> Tuple[str, 
     """
 
     if file.content_type not in ALLOWED_CONTENT_TYPES:
-        raise app_error(415, "Unsupported file type", code="UPLOAD_TYPE_NOT_ALLOWED")
+        raise UploadTypeNotAllowed("Unsupported file type")
 
     # Check filesize by reading in chunks (can't rely solely on headers)
     size = 0
@@ -97,7 +94,7 @@ def save_upload(file: UploadFile, project_id: int, category: str) -> Tuple[str, 
             break
         size += len(chunk)
         if size > MAX_UPLOAD_SIZE:
-            raise app_error(413, "File too large", code="UPLOAD_TOO_LARGE")
+            raise UploadTooLarge("File too large")
         contents += chunk
 
     sanitized = _sanitize_filename(file.filename or "upload")
@@ -105,14 +102,11 @@ def save_upload(file: UploadFile, project_id: int, category: str) -> Tuple[str, 
     dest_path = BASE_UPLOAD_DIR / key
     dest_path.parent.mkdir(parents=True, exist_ok=True)
 
-    try:
-        with open(dest_path, "wb") as f:
-            f.write(contents)
-        from services import object_storage
+    with open(dest_path, "wb") as f:
+        f.write(contents)
+    from services import object_storage
 
-        object_storage.upload_bytes(key, contents, content_type=file.content_type)
-    except Exception as e:
-        raise app_error_from_http(status_code=500, detail=f"Failed to save upload: {str(e)}")
+    object_storage.upload_bytes(key, contents, content_type=file.content_type)
 
     return key, file.content_type, file.filename or "upload"
 
@@ -123,7 +117,7 @@ def get_file_path(storage_key: str) -> Path:
     try:
         p.resolve().relative_to(BASE_UPLOAD_DIR.resolve())
     except Exception:
-        raise app_error(400, "Invalid storage key", code="UPLOAD_INVALID")
+        raise UploadInvalid("Invalid storage key")
     from services import object_storage
 
     return object_storage.ensure_local_cached(storage_key, p)
@@ -199,7 +193,7 @@ def delete_file(storage_key: str) -> None:
     try:
         p.resolve().relative_to(BASE_UPLOAD_DIR.resolve())
     except Exception:
-        raise app_error(400, "Invalid storage key", code="UPLOAD_INVALID")
+        raise UploadInvalid("Invalid storage key")
     if p.exists():
         p.unlink()
     from services import object_storage

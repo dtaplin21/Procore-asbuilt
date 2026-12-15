@@ -3,7 +3,7 @@ Inspection runs API.
 
 Create and list inspection runs for a project.
 """
-from errors import AppError, app_error_from_http
+from errors import AppError, Conflict, DrawingNotFound, InspectionRunNotFound, NotFound, ProjectNotFound
 import logging
 from typing import Optional, cast
 
@@ -44,7 +44,7 @@ def get_match_status(
     """Return frontend-safe inspection match status (no confidence or score)."""
     record = load_inspection_match_status(db, inspection_id)
     if record is None:
-        raise app_error_from_http(status_code=404, detail="Inspection not found")
+        raise NotFound("Inspection not found")
 
     bbox = None
     if record.bbox is not None:
@@ -62,7 +62,7 @@ def get_match_status(
 def _ensure_project_exists(storage: StorageService, project_id: int) -> None:
     """Raise 404 if project does not exist."""
     if storage.get_project(project_id) is None:
-        raise app_error_from_http(status_code=404, detail="Project not found")
+        raise ProjectNotFound("Project not found")
 
 
 def _ensure_drawing_in_project(
@@ -73,9 +73,9 @@ def _ensure_drawing_in_project(
     """Raise 404 if drawing does not belong to project."""
     drawing = storage.get_drawing(project_id, master_drawing_id)
     if drawing is None:
-        raise app_error_from_http(
-            status_code=404,
-            detail=f"Drawing {master_drawing_id} not found in project",
+        raise DrawingNotFound(
+            f"Drawing {master_drawing_id} not found in project",
+            details={"drawing_id": master_drawing_id, "project_id": project_id},
         )
 
 
@@ -87,10 +87,7 @@ def _ensure_evidence_in_project(
     """Raise 404 if evidence does not belong to project."""
     evidence = storage.get_evidence_record(project_id, evidence_id)
     if evidence is None:
-        raise app_error_from_http(
-            status_code=404,
-            detail=f"Evidence {evidence_id} not found in project",
-        )
+        raise NotFound(f"Evidence {evidence_id} not found in project")
 
 
 @router.post(
@@ -121,16 +118,13 @@ def create_inspection_run(
         f"{body.evidence_id or 'none'}:{'defer' if body.skip_pipeline else 'run'}"
     )
 
-    try:
-        idem_row, should_execute = begin_idempotent_operation(
-            db,
-            scope=scope,
-            idempotency_key=idempotency_key,
-            request_payload=request_fingerprint,
-            ttl_minutes=60,
-        )
-    except ValueError as e:
-        raise app_error_from_http(status_code=400, detail=str(e))
+    idem_row, should_execute = begin_idempotent_operation(
+        db,
+        scope=scope,
+        idempotency_key=idempotency_key,
+        request_payload=request_fingerprint,
+        ttl_minutes=60,
+    )
 
     if not should_execute:
         row_status = getattr(idem_row, "status", None)
@@ -138,7 +132,7 @@ def create_inspection_run(
         if row_status == "completed":
             return InspectionRunResponse(**cached_resp)
         if row_status == "in_progress":
-            raise app_error_from_http(status_code=409, detail="Request already in progress")
+            raise Conflict("Request already in progress")
         if row_status == "failed":
             return InspectionRunResponse(**cached_resp)
 
@@ -174,7 +168,7 @@ def create_inspection_run(
         # Re-fetch run for response (status/error_message updated)
         run = storage.get_inspection_run(project_id, cast(int, run.id))
         if run is None:
-            raise app_error_from_http(status_code=500, detail="Run created but not found after pipeline")
+            raise AppError("Run created but not found after pipeline", status_code=500)
         response = InspectionRunResponse.model_validate(run)
         finish_idempotent_operation(
             db,
@@ -187,7 +181,7 @@ def create_inspection_run(
     # Re-fetch run for fresh status/updated_at after pipeline
     run = storage.get_inspection_run(project_id, cast(int, run.id))
     if run is None:
-        raise app_error_from_http(status_code=500, detail="Run not found after pipeline")
+        raise AppError("Run not found after pipeline", status_code=500)
     response = InspectionRunResponse.model_validate(run)
     finish_idempotent_operation(
         db,
@@ -239,16 +233,11 @@ def _queue_inspection_run_job(
 ) -> InspectionRunReprocessResponse:
     storage = StorageService(db)
     _ensure_project_exists(storage, project_id)
-    try:
-        run_id_out, job_id = queue_fn(
-            db,
-            project_id=project_id,
-            run_id=run_id,
-        )
-    except LookupError:
-        raise app_error_from_http(status_code=404, detail="Inspection run not found") from None
-    except ValueError as exc:
-        raise app_error_from_http(status_code=400, detail=str(exc)) from exc
+    run_id_out, job_id = queue_fn(
+        db,
+        project_id=project_id,
+        run_id=run_id,
+    )
 
     return InspectionRunReprocessResponse(
         inspection_run_id=run_id_out,
@@ -271,7 +260,7 @@ def get_inspection_run_progress(
     _ensure_project_exists(storage, project_id)
     run = storage.get_inspection_run(project_id, run_id)
     if run is None:
-        raise app_error_from_http(status_code=404, detail="Inspection run not found")
+        raise InspectionRunNotFound("Inspection run not found")
     payload = get_run_progress(db, project_id=project_id, run_id=run_id)
     if payload is None:
         return InspectionRunProgressResponse(run_id=run_id)
@@ -289,12 +278,7 @@ def inspection_run_placement_forensics_route(
 
     storage = StorageService(db)
     _ensure_project_exists(storage, project_id)
-    try:
-        return export_forensics(db, run_id=run_id)
-    except LookupError:
-        raise app_error_from_http(status_code=404, detail="Inspection run not found") from None
-    except ValueError as exc:
-        raise app_error_from_http(status_code=400, detail=str(exc)) from exc
+    return export_forensics(db, run_id=run_id)
 
 
 @router.get("/{project_id}/inspections/runs/{run_id}/index-inventory")
@@ -308,16 +292,11 @@ def inspection_run_index_inventory_route(
 
     storage = StorageService(db)
     _ensure_project_exists(storage, project_id)
-    try:
-        return build_inspection_index_inventory(
-            db,
-            project_id=project_id,
-            run_id=run_id,
-        )
-    except LookupError:
-        raise app_error_from_http(status_code=404, detail="Inspection run not found") from None
-    except ValueError as exc:
-        raise app_error_from_http(status_code=400, detail=str(exc)) from exc
+    return build_inspection_index_inventory(
+        db,
+        project_id=project_id,
+        run_id=run_id,
+    )
 
 
 @router.post(
@@ -398,6 +377,6 @@ def delete_inspection_run(
         run_id=run_id,
     )
     if not deleted:
-        raise app_error_from_http(status_code=404, detail="Inspection run not found")
+        raise InspectionRunNotFound("Inspection run not found")
 
     return {"ok": True}

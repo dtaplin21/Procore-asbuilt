@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from models.models import Company, InspectionResult
-from errors import public_error_message
+from errors import BadRequest, DrawingNotFound, InspectionRunNotFound, ProjectNotFound, public_error_message
 from services.storage import StorageService
 
 if TYPE_CHECKING:
@@ -313,7 +313,10 @@ def gather_writeback_raw_records(
     storage = StorageService(db)
     details = storage.get_inspection_run_with_details(project_id, inspection_run_id)
     if details is None:
-        raise ValueError("Inspection run not found")
+        raise InspectionRunNotFound(
+            "Inspection run not found",
+            details={"inspection_run_id": inspection_run_id, "project_id": project_id},
+        )
 
     run = details["run"]
     project = details["project"]
@@ -356,15 +359,15 @@ def build_writeback_contract(
     storage = StorageService(db)
     project = raw.get("project")
     if project is None:
-        raise ValueError("Project not found")
+        raise ProjectNotFound("Project not found", details={"project_id": project_id})
 
     project_procore_id = getattr(project, "procore_project_id", None)
     if not project_procore_id:
-        raise ValueError("Project has no procore_project_id; sync project from Procore first")
+        raise BadRequest("Project has no procore_project_id; sync project from Procore first")
 
     master_drawing = raw.get("master_drawing")
     if master_drawing is None:
-        raise ValueError("Master drawing not found")
+        raise DrawingNotFound("Master drawing not found")
 
     evidence = raw.get("evidence")
 

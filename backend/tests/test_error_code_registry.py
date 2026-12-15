@@ -1,7 +1,7 @@
 import re
 from pathlib import Path
 
-from errors import ERROR_REGISTRY, structured_job_error
+from errors import ERROR_CODES, ERROR_REGISTRY, structured_job_error
 
 CLIENT_REGISTRY = (
     Path(__file__).resolve().parents[2] / "client" / "src" / "lib" / "errorCodes.ts"
@@ -27,6 +27,8 @@ def _parse_client_registry() -> dict[str, dict[str, object]]:
 def test_client_error_codes_match_backend_registry():
     client_registry = _parse_client_registry()
     assert client_registry == ERROR_REGISTRY
+    server_codes = {code for code, entry in client_registry.items() if entry["source"] == "server"}
+    assert server_codes == set(ERROR_CODES)
 
 
 def test_client_only_codes_are_never_server_codes():

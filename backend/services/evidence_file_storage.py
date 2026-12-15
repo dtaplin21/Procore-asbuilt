@@ -11,6 +11,7 @@ import os
 import uuid
 from pathlib import Path
 
+from errors import UploadTypeNotAllowed
 from services.file_storage import BASE_UPLOAD_DIR
 
 # Override in deployment via EVIDENCE_STORAGE_ROOT; defaults under backend/uploads.
@@ -21,7 +22,7 @@ EVIDENCE_STORAGE_ROOT = Path(
 ALLOWED_EXTENSIONS = {".pdf", ".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp", ".webp"}
 
 
-class UnsupportedEvidenceFileType(ValueError):
+class UnsupportedEvidenceFileType(UploadTypeNotAllowed):
     """Raised when the uploaded file extension is not supported."""
 
 
@@ -48,7 +49,9 @@ def save_upload(
 ) -> Path:
     """Persist an uploaded evidence file to disk and return its absolute path."""
     if not file_bytes:
-        raise ValueError("Uploaded file is empty.")
+        from errors import UploadInvalid
+
+        raise UploadInvalid("Uploaded file is empty.")
 
     suffix = Path(original_filename or "evidence").suffix.lower()
     if suffix not in ALLOWED_EXTENSIONS:

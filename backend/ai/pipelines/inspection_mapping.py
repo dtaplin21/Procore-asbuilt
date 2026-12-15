@@ -1173,10 +1173,13 @@ def run_inspection_mapping(db: Session, run: InspectionRun) -> Dict[str, Any]:
                 completed_at=datetime.now(timezone.utc),
                 error_message=stored_failure("INSPECTION_PLACEMENT_FAILED", err),
             )
-        except Exception as status_err:
-            logger.exception(
-                "inspection_mapping_status_update_failed",
-                extra={"run_id": run_id, "original_error": err},
+        except Exception:
+            from observability.side_effects import log_side_effect_failed
+
+            log_side_effect_failed(
+                logger,
+                "INSPECTION_MAPPING_STATUS_UPDATE_FAILED",
+                run_id=run_id,
             )
 
     try:

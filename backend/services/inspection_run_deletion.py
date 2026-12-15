@@ -13,6 +13,7 @@ from models.drawing_overlay import DrawingOverlay, UnresolvedEvidence
 from models.inspection_run import InspectionRun
 from models.models import EvidenceDrawingLink, EvidenceRecord, InspectionResult, JobQueue
 from models.review_queue_item import ReviewQueueItem
+from errors import DrawingNotFound
 from services.file_storage import get_file_path
 from services.inspection_matching_jobs import JOB_TYPE_INSPECTION_MATCH
 from services.storage import StorageService
@@ -136,10 +137,11 @@ def _delete_orphaned_linked_drawings_for_evidence(
 
         try:
             storage.delete_drawing_hard(project_id, drawing_id)
-        except ValueError:
+        except DrawingNotFound:
             logger.warning(
                 "delete_inspection_run_from_project: linked drawing %s missing during cleanup",
                 drawing_id,
+                extra={"code": "DRAWING_NOT_FOUND", "drawing_id": drawing_id},
             )
 
 

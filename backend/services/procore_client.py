@@ -6,9 +6,6 @@ import httpx
 from typing import Optional, Dict, Any, List, cast
 from datetime import datetime, timedelta
 from sqlalchemy.orm import Session
-import json
-import logging
-
 from errors import (
     ExternalServiceError,
     ProcoreAuthExpired,
@@ -19,7 +16,39 @@ from models.models import Company
 from services.procore_connection_store import get_active_connection
 from config import procore_api_base_url
 
-logger = logging.getLogger("qcqa")
+
+def _retry_after_header(response: httpx.Response) -> str | None:
+    raw = response.headers.get("retry-after")
+    if not raw:
+        return None
+    value = raw.strip()
+    return value or None
+
+
+def raise_for_procore_status(
+    response: httpx.Response,
+    *,
+    endpoint: str,
+    method: str,
+) -> None:
+    """Translate a Procore HTTP failure before it reaches the request boundary."""
+    status = response.status_code
+    if status < 400:
+        return
+    details = {
+        "upstream": "procore",
+        "endpoint": endpoint,
+        "method": method,
+        "upstream_status": status,
+    }
+    if status == 401:
+        raise ProcoreAuthExpired(details=details)
+    if status == 429:
+        retry_after = _retry_after_header(response)
+        headers = {"Retry-After": retry_after} if retry_after else None
+        raise ProcoreRateLimited(headers=headers, retry_after=retry_after, details=details)
+    raise ExternalServiceError(details=details)
+
 
 class ProcoreAPIClient:
     """Main client for interacting with Procore REST API"""
@@ -103,46 +132,8 @@ class ProcoreAPIClient:
                     headers=request_headers,
                 )
 
-            response.raise_for_status()
+            raise_for_procore_status(response, endpoint=endpoint, method=method)
             return response.json()
-
-        except httpx.HTTPStatusError as e:
-            status = e.response.status_code
-            # Best-effort parse retry-after
-            retry_after = None
-            retry_after_header = None
-            try:
-                raw_retry = e.response.headers.get("retry-after")
-                retry_after_header = raw_retry.strip() if raw_retry else None
-                retry_after = int(retry_after_header) if retry_after_header and retry_after_header.isdigit() else None
-            except Exception:
-                logger.warning(
-                    "procore_retry_after_unparsed",
-                    extra={"error_code": "PROCORE_RETRY_AFTER_UNPARSED"},
-                )
-                retry_after = None
-                retry_after_header = None
-
-            details = {
-                "upstream": "procore",
-                "endpoint": endpoint,
-                "method": method,
-                "upstream_status": status,
-            }
-
-            if status in (401, 403):
-                raise ProcoreAuthExpired(details=details) from e
-            if status == 429:
-                raise ProcoreRateLimited(
-                    retry_after_seconds=retry_after,
-                    retry_after=retry_after_header,
-                    details=details,
-                ) from e
-            if status >= 500:
-                raise ExternalServiceError(message="Procore service error", details=details) from e
-
-            # Other 4xx: treat as upstream error with context
-            raise ExternalServiceError(message="Procore request failed", details=details) from e
 
         except httpx.RequestError as e:
             raise ExternalServiceError(
@@ -447,10 +438,17 @@ class ProcoreAPIClient:
         
         params = {"project_id": project_id}
         
-        async with httpx.AsyncClient(timeout=60.0) as client:
-            response = await client.get(url, params=params, headers=headers)
-            response.raise_for_status()
-            return response.content
+        endpoint = f"/drawings/{drawing_id}/file"
+        try:
+            async with httpx.AsyncClient(timeout=60.0) as client:
+                response = await client.get(url, params=params, headers=headers)
+                raise_for_procore_status(response, endpoint=endpoint, method="GET")
+                return response.content
+        except httpx.RequestError as e:
+            raise ExternalServiceError(
+                message="Failed to reach Procore",
+                details={"upstream": "procore", "endpoint": endpoint, "method": "GET"},
+            ) from e
     
     async def create_drawing_markup(
         self,
@@ -653,7 +651,14 @@ class ProcoreAPIClient:
         
         params = {"project_id": project_id}
         
-        async with httpx.AsyncClient(timeout=60.0) as client:
-            response = await client.get(url, params=params, headers=headers)
-            response.raise_for_status()
-            return response.content
+        endpoint = f"/documents/{document_id}/download"
+        try:
+            async with httpx.AsyncClient(timeout=60.0) as client:
+                response = await client.get(url, params=params, headers=headers)
+                raise_for_procore_status(response, endpoint=endpoint, method="GET")
+                return response.content
+        except httpx.RequestError as e:
+            raise ExternalServiceError(
+                message="Failed to reach Procore",
+                details={"upstream": "procore", "endpoint": endpoint, "method": "GET"},
+            ) from e

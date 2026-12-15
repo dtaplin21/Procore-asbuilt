@@ -21,7 +21,8 @@ import logging
 import secrets
 
 logger = logging.getLogger("qcqa")
-from errors import AppError, app_error, app_error_from_http, ProcoreNotConnected
+from errors import Conflict, ProcoreNotConnected, ProcoreOAuthError, ProcoreOAuthStateInvalid, ProcoreTokenRefreshConflict
+from observability.side_effects import log_side_effect_failed
 from models.models import Company
 from services.procore_connection_store import (
     get_active_connection,
@@ -72,10 +73,10 @@ async def procore_oauth_callback(
 
     # Verify state
     if state not in _oauth_states:
-        raise app_error(400, "Invalid state parameter", code="PROCORE_OAUTH_STATE_INVALID")
+        raise ProcoreOAuthStateInvalid("Invalid state parameter")
 
     if error:
-        raise app_error(400, f"OAuth error: {error}", code="PROCORE_OAUTH_ERROR")
+        raise ProcoreOAuthError(f"OAuth error: {error}")
 
     # Exchange code -> token payload (does NOT store)
     token_payload = await oauth.exchange_code_for_tokens(code)
@@ -101,10 +102,7 @@ async def procore_oauth_callback(
                 procore_user_id=procore_user_id,
             )
         except Exception:
-            logger.exception(
-                "procore_sync_enqueue_failed",
-                extra={"error_code": "PROCORE_SYNC_ENQUEUE_FAILED"},
-            )
+            log_side_effect_failed(logger, "PROCORE_SYNC_ENQUEUE_FAILED")
 
     # Redirect to frontend (same origin as CORS / deployed SPA — config, not hardcoded)
     base = f"{settings.frontend_public_url.rstrip('/')}/settings"
@@ -124,16 +122,13 @@ async def refresh_procore_token(
     scope = f"procore_auth:refresh:{user_id}"
     request_payload = {"user_id": user_id}
 
-    try:
-        idem_row, should_execute = begin_idempotent_operation(
-            db,
-            scope=scope,
-            idempotency_key=idempotency_key,
-            request_payload=request_payload,
-            ttl_minutes=60,
-        )
-    except ValueError as e:
-        raise app_error_from_http(status_code=400, detail=str(e))
+    idem_row, should_execute = begin_idempotent_operation(
+        db,
+        scope=scope,
+        idempotency_key=idempotency_key,
+        request_payload=request_payload,
+        ttl_minutes=60,
+    )
 
     if not should_execute:
         row_status = getattr(idem_row, "status", None)
@@ -141,7 +136,7 @@ async def refresh_procore_token(
         if row_status == "completed":
             return cached_resp
         if row_status == "in_progress":
-            raise app_error(409, "Refresh already in progress", code="PROCORE_TOKEN_REFRESH_CONFLICT")
+            raise ProcoreTokenRefreshConflict("Refresh already in progress")
         if row_status == "failed":
             return cached_resp
 
@@ -192,10 +187,7 @@ async def get_procore_status(
             await oauth.refresh_token(user_id)  # refreshes + persists active row
             conn = get_active_connection(db, user_id)
         except Exception:
-            logger.exception(
-                "procore_token_refresh_failed",
-                extra={"error_code": "PROCORE_TOKEN_REFRESH_FAILED"},
-            )
+            log_side_effect_failed(logger, "PROCORE_TOKEN_REFRESH_FAILED")
             return {
                 "connected": False,
                 "last_synced_at": None,
@@ -294,16 +286,13 @@ async def select_active_company(
     scope = f"procore_auth:company_select:{user_id}:{company_id}"
     request_payload = {"user_id": user_id, "company_id": company_id}
 
-    try:
-        idem_row, should_execute = begin_idempotent_operation(
-            db,
-            scope=scope,
-            idempotency_key=idempotency_key,
-            request_payload=request_payload,
-            ttl_minutes=60,
-        )
-    except ValueError as e:
-        raise app_error_from_http(status_code=400, detail=str(e))
+    idem_row, should_execute = begin_idempotent_operation(
+        db,
+        scope=scope,
+        idempotency_key=idempotency_key,
+        request_payload=request_payload,
+        ttl_minutes=60,
+    )
 
     if not should_execute:
         row_status = getattr(idem_row, "status", None)
@@ -311,7 +300,7 @@ async def select_active_company(
         if row_status == "completed":
             return cached_resp
         if row_status == "in_progress":
-            raise app_error_from_http(status_code=409, detail="Company select already in progress")
+            raise Conflict("Company select already in progress")
         if row_status == "failed":
             return cached_resp
 
@@ -322,7 +311,7 @@ async def select_active_company(
             row_id=cast(int, idem_row.id),
             response_payload={"success": False, "error": "No Procore connection found for that company/user"},
         )
-        raise app_error_from_http(status_code=404, detail="No Procore connection found for that company/user")
+        raise ProcoreNotConnected("No Procore connection found for that company/user")
 
     set_active_company(db, user_id, company_id)
     db.commit()
@@ -335,10 +324,7 @@ async def select_active_company(
             procore_user_id=str(user_id),
         )
     except Exception:
-        logger.exception(
-            "procore_sync_enqueue_failed",
-            extra={"error_code": "PROCORE_SYNC_ENQUEUE_FAILED"},
-        )
+        log_side_effect_failed(logger, "PROCORE_SYNC_ENQUEUE_FAILED")
 
     response = {"success": True, "active_company_id": int(company_id)}
     finish_idempotent_operation(db, row_id=cast(int, idem_row.id), response_payload=response)
@@ -408,16 +394,13 @@ async def disconnect_procore(
     scope = f"procore_auth:disconnect:{user_id}:{scope_suffix}"
     request_payload = {"user_id": user_id, "company_id": company_id}
 
-    try:
-        idem_row, should_execute = begin_idempotent_operation(
-            db,
-            scope=scope,
-            idempotency_key=idempotency_key,
-            request_payload=request_payload,
-            ttl_minutes=60,
-        )
-    except ValueError as e:
-        raise app_error_from_http(status_code=400, detail=str(e))
+    idem_row, should_execute = begin_idempotent_operation(
+        db,
+        scope=scope,
+        idempotency_key=idempotency_key,
+        request_payload=request_payload,
+        ttl_minutes=60,
+    )
 
     if not should_execute:
         row_status = getattr(idem_row, "status", None)
@@ -425,7 +408,7 @@ async def disconnect_procore(
         if row_status == "completed":
             return cached_resp
         if row_status == "in_progress":
-            raise app_error_from_http(status_code=409, detail="Disconnect already in progress")
+            raise Conflict("Disconnect already in progress")
         if row_status == "failed":
             return cached_resp
 
@@ -437,7 +420,7 @@ async def disconnect_procore(
                 row_id=cast(int, idem_row.id),
                 response_payload={"success": False, "error": "No Procore connection found"},
             )
-            raise app_error_from_http(status_code=404, detail="No Procore connection found")
+            raise ProcoreNotConnected("No Procore connection found")
         company_id = cast(int, active.company_id)
 
     delete_connection(db, user_id, company_id)

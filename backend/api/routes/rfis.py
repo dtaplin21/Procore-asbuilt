@@ -1,4 +1,4 @@
-from errors import AppError, app_error_from_http
+from errors import NotFound
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 from typing import Any, Dict, List, Optional
@@ -24,7 +24,7 @@ async def get_rfi(rfi_id: str, db: Session = Depends(get_db)):
     storage = StorageService(db)
     rfi = storage.get_rfi(rfi_id)
     if not rfi:
-        raise app_error_from_http(status_code=404, detail="RFI not found")
+        raise NotFound("RFI not found")
     return rfi
 
 @router.post("", status_code=201)
@@ -41,6 +41,6 @@ async def update_rfi(
     storage = StorageService(db)
     rfi = storage.update_rfi(rfi_id, updates)
     if not rfi:
-        raise app_error_from_http(status_code=404, detail="RFI not found")
+        raise NotFound("RFI not found")
     return rfi
 

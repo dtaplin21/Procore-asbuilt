@@ -36,7 +36,7 @@ from services.procore_writeback import (
 )
 from services.procore_client import ProcoreAPIClient
 from services.procore_connection_store import get_active_connection
-from errors import AppError, app_error_from_http, ProcoreNotConnected
+from errors import BadRequest, Conflict, InspectionRunNotFound, ProcoreNotConnected
 
 
 def _extract_procore_inspection_id(created: dict) -> Optional[str]:
@@ -78,10 +78,7 @@ async def procore_writeback(
     - **commit**: Builds payload, translates, calls Procore, returns payload sent + Procore response + success status.
     """
     if body.mode not in ("dry_run", "commit"):
-        raise app_error_from_http(
-            status_code=400,
-            detail="mode must be 'dry_run' or 'commit'",
-        )
+        raise BadRequest("mode must be 'dry_run' or 'commit'")
 
     request_fingerprint = {
         "project_id": project_id,
@@ -91,16 +88,13 @@ async def procore_writeback(
     }
     scope = f"procore:inspection:{project_id}:{body.inspection_run_id}:{body.mode}"
 
-    try:
-        idem_row, should_execute = begin_idempotent_operation(
-            db,
-            scope=scope,
-            idempotency_key=idempotency_key,
-            request_payload=request_fingerprint,
-            ttl_minutes=60,
-        )
-    except ValueError as e:
-        raise app_error_from_http(status_code=400, detail=str(e))
+    idem_row, should_execute = begin_idempotent_operation(
+        db,
+        scope=scope,
+        idempotency_key=idempotency_key,
+        request_payload=request_fingerprint,
+        ttl_minutes=60,
+    )
 
     if not should_execute:
         row_status = getattr(idem_row, "status", None)
@@ -109,7 +103,7 @@ async def procore_writeback(
         if row_status == "completed":
             return ProcoreWritebackResponse(**cached_resp)
         if row_status == "in_progress":
-            raise app_error_from_http(status_code=409, detail="Request already in progress")
+            raise Conflict("Request already in progress")
         if row_status == "failed":
             return ProcoreWritebackResponse(**cached_resp)
 
@@ -122,24 +116,15 @@ async def procore_writeback(
         .first()
     )
     if run is None:
-        raise app_error_from_http(status_code=404, detail="Inspection run not found")
+        raise InspectionRunNotFound("Inspection run not found")
     status = str(run.status) if run.status is not None else ""
     if status != "complete":
-        raise app_error_from_http(
-            status_code=400,
-            detail=f"Run is incomplete (status: {status}); only completed runs can be written back",
-        )
+        raise BadRequest(f"Run is incomplete (status: {status}); only completed runs can be written back")
     existing_procore_id = getattr(run, "procore_inspection_id", None)
     if existing_procore_id:
-        raise app_error_from_http(
-            status_code=409,
-            detail=f"Inspection run already written to Procore (procore_inspection_id: {existing_procore_id})",
-        )
+        raise Conflict(f"Inspection run already written to Procore (procore_inspection_id: {existing_procore_id})")
 
-    try:
-        contract = build_writeback_contract(db, project_id, body.inspection_run_id)
-    except ValueError as e:
-        raise app_error_from_http(status_code=400, detail=str(e))
+    contract = build_writeback_contract(db, project_id, body.inspection_run_id)
 
     procore_payload = translate_contract_to_procore_payload(contract)
 
@@ -160,10 +145,7 @@ async def procore_writeback(
 
     procore_project_id = contract.get("project", {}).get("procore_project_id", "")
     if not procore_project_id:
-        raise app_error_from_http(
-            status_code=400,
-            detail="Project has no procore_project_id; sync project from Procore first",
-        )
+        raise BadRequest("Project has no procore_project_id; sync project from Procore first")
 
     items_contract = build_inspection_item_contract(db, project_id, body.inspection_run_id)
     item_payloads = [
@@ -250,10 +232,7 @@ async def procore_observation_writeback(
     - **commit**: Calls Procore create_observation, returns payload + Procore response + success status.
     """
     if body.mode not in ("dry_run", "commit"):
-        raise app_error_from_http(
-            status_code=400,
-            detail="mode must be 'dry_run' or 'commit'",
-        )
+        raise BadRequest("mode must be 'dry_run' or 'commit'")
 
     request_fingerprint = {
         "project_id": project_id,
@@ -263,16 +242,13 @@ async def procore_observation_writeback(
     }
     scope = f"procore:observation:{project_id}:{body.finding_id}:{body.mode}"
 
-    try:
-        idem_row, should_execute = begin_idempotent_operation(
-            db,
-            scope=scope,
-            idempotency_key=idempotency_key,
-            request_payload=request_fingerprint,
-            ttl_minutes=60,
-        )
-    except ValueError as e:
-        raise app_error_from_http(status_code=400, detail=str(e))
+    idem_row, should_execute = begin_idempotent_operation(
+        db,
+        scope=scope,
+        idempotency_key=idempotency_key,
+        request_payload=request_fingerprint,
+        ttl_minutes=60,
+    )
 
     if not should_execute:
         row_status = getattr(idem_row, "status", None)
@@ -281,14 +257,11 @@ async def procore_observation_writeback(
         if row_status == "completed":
             return ProcoreWritebackResponse(**cached_resp)
         if row_status == "in_progress":
-            raise app_error_from_http(status_code=409, detail="Request already in progress")
+            raise Conflict("Request already in progress")
         if row_status == "failed":
             return ProcoreWritebackResponse(**cached_resp)
 
-    try:
-        contract = build_observation_writeback_contract(db, project_id, body.finding_id)
-    except ValueError as e:
-        raise app_error_from_http(status_code=400, detail=str(e))
+    contract = build_observation_writeback_contract(db, project_id, body.finding_id)
 
     translated_payload = translate_contract_to_procore_observation_payload(contract)
 
@@ -309,10 +282,7 @@ async def procore_observation_writeback(
 
     procore_project_id = contract.get("procore_project_id", "") or ""
     if not procore_project_id:
-        raise app_error_from_http(
-            status_code=400,
-            detail="Project has no procore_project_id; sync project from Procore first",
-        )
+        raise BadRequest("Project has no procore_project_id; sync project from Procore first")
 
     storage = StorageService(db)
     wb = storage.create_procore_writeback(
@@ -383,10 +353,7 @@ async def procore_punch_item_writeback(
     - **commit**: Calls Procore create_punch_item, returns created punch item.
     """
     if body.mode not in ("dry_run", "commit"):
-        raise app_error_from_http(
-            status_code=400,
-            detail="mode must be 'dry_run' or 'commit'",
-        )
+        raise BadRequest("mode must be 'dry_run' or 'commit'")
 
     request_fingerprint = {
         "project_id": project_id,
@@ -396,16 +363,13 @@ async def procore_punch_item_writeback(
     }
     scope = f"procore:punch_item:{project_id}:{body.finding_id}:{body.mode}"
 
-    try:
-        idem_row, should_execute = begin_idempotent_operation(
-            db,
-            scope=scope,
-            idempotency_key=idempotency_key,
-            request_payload=request_fingerprint,
-            ttl_minutes=60,
-        )
-    except ValueError as e:
-        raise app_error_from_http(status_code=400, detail=str(e))
+    idem_row, should_execute = begin_idempotent_operation(
+        db,
+        scope=scope,
+        idempotency_key=idempotency_key,
+        request_payload=request_fingerprint,
+        ttl_minutes=60,
+    )
 
     if not should_execute:
         row_status = getattr(idem_row, "status", None)
@@ -414,14 +378,11 @@ async def procore_punch_item_writeback(
         if row_status == "completed":
             return PunchItemWritebackResponse(**cached_resp)
         if row_status == "in_progress":
-            raise app_error_from_http(status_code=409, detail="Request already in progress")
+            raise Conflict("Request already in progress")
         if row_status == "failed":
             return PunchItemWritebackResponse(**cached_resp)
 
-    try:
-        contract = build_punch_item_writeback_contract(db, project_id, body.finding_id)
-    except ValueError as e:
-        raise app_error_from_http(status_code=400, detail=str(e))
+    contract = build_punch_item_writeback_contract(db, project_id, body.finding_id)
 
     translated_payload = translate_contract_to_procore_punch_item_payload(contract)
 
@@ -443,10 +404,7 @@ async def procore_punch_item_writeback(
 
     procore_project_id = contract.get("procore_project_id", "") or ""
     if not procore_project_id:
-        raise app_error_from_http(
-            status_code=400,
-            detail="Project has no procore_project_id; sync project from Procore first",
-        )
+        raise BadRequest("Project has no procore_project_id; sync project from Procore first")
 
     storage = StorageService(db)
     wb = storage.create_procore_writeback(
@@ -518,10 +476,7 @@ async def procore_inspection_items_writeback(
     - **commit**: Calls create_inspection_item for each item.
     """
     if body.mode not in ("dry_run", "commit"):
-        raise app_error_from_http(
-            status_code=400,
-            detail="mode must be 'dry_run' or 'commit'",
-        )
+        raise BadRequest("mode must be 'dry_run' or 'commit'")
 
     request_fingerprint = {
         "project_id": project_id,
@@ -531,16 +486,13 @@ async def procore_inspection_items_writeback(
     }
     scope = f"procore:inspection_item:{project_id}:{body.inspection_run_id}:{body.mode}"
 
-    try:
-        idem_row, should_execute = begin_idempotent_operation(
-            db,
-            scope=scope,
-            idempotency_key=idempotency_key,
-            request_payload=request_fingerprint,
-            ttl_minutes=60,
-        )
-    except ValueError as e:
-        raise app_error_from_http(status_code=400, detail=str(e))
+    idem_row, should_execute = begin_idempotent_operation(
+        db,
+        scope=scope,
+        idempotency_key=idempotency_key,
+        request_payload=request_fingerprint,
+        ttl_minutes=60,
+    )
 
     if not should_execute:
         row_status = getattr(idem_row, "status", None)
@@ -549,21 +501,15 @@ async def procore_inspection_items_writeback(
         if row_status == "completed":
             return InspectionItemWritebackResponse(**cached_resp)
         if row_status == "in_progress":
-            raise app_error_from_http(status_code=409, detail="Request already in progress")
+            raise Conflict("Request already in progress")
         if row_status == "failed":
             return InspectionItemWritebackResponse(**cached_resp)
 
-    try:
-        contract = build_writeback_contract(db, project_id, body.inspection_run_id)
-    except ValueError as e:
-        raise app_error_from_http(status_code=400, detail=str(e))
+    contract = build_writeback_contract(db, project_id, body.inspection_run_id)
 
     procore_project_id = contract.get("project", {}).get("procore_project_id", "") or ""
     if not procore_project_id:
-        raise app_error_from_http(
-            status_code=400,
-            detail="Project has no procore_project_id; sync project from Procore first",
-        )
+        raise BadRequest("Project has no procore_project_id; sync project from Procore first")
 
     items_contract = build_inspection_item_contract(db, project_id, body.inspection_run_id)
     item_payloads = [
@@ -593,13 +539,10 @@ async def procore_inspection_items_writeback(
         .first()
     )
     if not run:
-        raise app_error_from_http(status_code=404, detail="Inspection run not found")
+        raise InspectionRunNotFound("Inspection run not found")
     procore_inspection_id = getattr(run, "procore_inspection_id", None)
     if not procore_inspection_id:
-        raise app_error_from_http(
-            status_code=400,
-            detail="Inspection run has no procore_inspection_id; run header writeback (commit) first",
-        )
+        raise BadRequest("Inspection run has no procore_inspection_id; run header writeback (commit) first")
 
     if get_active_connection(db, user_id) is None:
         raise ProcoreNotConnected(details={"user_id": user_id})

@@ -9,6 +9,7 @@ from typing import Any
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from errors import DomainValidationError
 from models.drawing_markup import DrawingMarkup
 from services.inspection_vocabulary import (
     VocabCategory,
@@ -30,8 +31,8 @@ _FIELD_CATEGORY = {
 }
 
 
-class MarkupError(ValueError):
-    """Raised for input that must be rejected. The route turns it into a 422."""
+class MarkupError(DomainValidationError):
+    """Raised for input that must be rejected."""
 
 
 def _canon(value: str | None, field: str) -> str | None:

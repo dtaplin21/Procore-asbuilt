@@ -1,4 +1,4 @@
-from errors import AppError, app_error_from_http
+from errors import NotFound
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 from typing import Optional
@@ -39,6 +39,6 @@ async def resolve_insight(insight_id: int, db: Session = Depends(get_db)):
     storage = StorageService(db)
     insight = storage.resolve_insight(insight_id)
     if not insight:
-        raise app_error_from_http(status_code=404, detail="Insight not found")
+        raise NotFound("Insight not found")
     return _finding_to_insight(insight, db)
 

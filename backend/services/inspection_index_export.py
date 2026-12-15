@@ -17,6 +17,7 @@ from models.drawing_survey_point import DrawingSurveyPoint
 from models.drawing_text_element import DrawingTextElement
 from models.inspection_run import InspectionRun
 from models.models import Drawing, EvidenceRecord
+from errors import BadRequest, InspectionRunNotFound, NotFound
 from services.storage import storage_key_to_abs_path
 
 _TEXT_PREVIEW_CHARS = 1200
@@ -30,14 +31,17 @@ def build_inspection_index_inventory(
 ) -> dict[str, Any]:
     run = session.get(InspectionRun, run_id)
     if run is None or cast(int, run.project_id) != project_id:
-        raise LookupError("Inspection run not found")
+        raise InspectionRunNotFound(
+            "Inspection run not found",
+            details={"inspection_run_id": run_id, "project_id": project_id},
+        )
     if run.evidence_id is None:
-        raise ValueError("Inspection run has no evidence file")
+        raise BadRequest("Inspection run has no evidence file")
 
     evidence = session.get(EvidenceRecord, cast(int, run.evidence_id))
     master = session.get(Drawing, cast(int, run.master_drawing_id))
     if evidence is None:
-        raise LookupError("Evidence not found")
+        raise NotFound("Evidence not found")
 
     meta = dict(cast(dict[str, Any] | None, evidence.meta) or {})
     mi = meta.get("matchInvestigation") or {}

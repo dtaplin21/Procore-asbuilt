@@ -16,8 +16,8 @@ def reset_degraded() -> None:
 def mark_degraded(code: str, message: str, details: Optional[dict[str, Any]] = None) -> None:
     """Record a fallback. The response is marked degraded and the fallback is logged."""
     logger.warning(
-        "degraded",
-        extra={"error_code": code, "degraded_message": message, "details": details or {}},
+        "ai_degraded",
+        extra={"code": code, "error_code": code, "degraded_message": message, "details": details or {}},
     )
     current = _degraded_var.get()
     if current is None:

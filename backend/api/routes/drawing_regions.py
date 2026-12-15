@@ -11,7 +11,7 @@ PKs, normalized geometry JSON (see models.schemas.DrawingRegionCreate).
 """
 
 from __future__ import annotations
-from errors import AppError, app_error_from_http
+from errors import Conflict, DrawingNotFound, NotFound, ProjectNotFound
 
 from typing import List, cast
 
@@ -48,22 +48,17 @@ def _ensure_master_drawing_in_project(
     """
     drawing = storage.get_drawing(project_id, master_drawing_id)
     if drawing is None:
-        raise app_error_from_http(
-            status_code=404,
-            detail=f"Drawing {master_drawing_id} not found in project",
+        raise DrawingNotFound(
+            f"Drawing {master_drawing_id} not found in project",
+            details={"drawing_id": master_drawing_id, "project_id": project_id},
         )
     project = storage.get_project(project_id)
     if project is None:
-        raise app_error_from_http(status_code=404, detail="Project not found")
+        raise ProjectNotFound("Project not found")
     canonical_id = getattr(project, "master_drawing_id", None)
     if canonical_id is not None and int(canonical_id) != int(master_drawing_id):
-        raise app_error_from_http(
-            status_code=409,
-            detail=(
-                f"Drawing {master_drawing_id} is not this project's canonical master; "
-                f"use master drawing id {int(canonical_id)} (project.masterDrawingId on dashboard summary)."
-            ),
-        )
+        raise Conflict(f"Drawing {master_drawing_id} is not this project's canonical master; "
+                f"use master drawing id {int(canonical_id)} (project.masterDrawingId on dashboard summary).")
 
 
 def _summary_entry_response(
@@ -132,16 +127,13 @@ def create_drawing_region(
     }
     scope = f"drawing_region:{master_drawing_id}:{body.label}:{body.page}"
 
-    try:
-        idem_row, should_execute = begin_idempotent_operation(
-            db,
-            scope=scope,
-            idempotency_key=idempotency_key,
-            request_payload=request_fingerprint,
-            ttl_minutes=60,
-        )
-    except ValueError as e:
-        raise app_error_from_http(status_code=400, detail=str(e))
+    idem_row, should_execute = begin_idempotent_operation(
+        db,
+        scope=scope,
+        idempotency_key=idempotency_key,
+        request_payload=request_fingerprint,
+        ttl_minutes=60,
+    )
 
     if not should_execute:
         row_status = getattr(idem_row, "status", None)
@@ -149,25 +141,22 @@ def create_drawing_region(
         if row_status == "completed" and cached_resp:
             return DrawingRegionResponse(**cached_resp)
         if row_status == "in_progress":
-            raise app_error_from_http(status_code=409, detail="Request already in progress")
+            raise Conflict("Request already in progress")
         if row_status == "failed" and cached_resp:
             return DrawingRegionResponse(**cached_resp)
 
     storage = StorageService(db)
     _ensure_master_drawing_in_project(storage, project_id, master_drawing_id)
 
-    try:
-        region = storage.create_drawing_region(
-            master_drawing_id,
-            label=body.label,
-            page=body.page,
-            geometry=body.geometry,
-            polygon_points=body.polygon_points,
-            inspection_type_tags=body.inspection_type_tags,
-            location_tags=body.location_tags,
-        )
-    except ValueError as e:
-        raise app_error_from_http(status_code=400, detail=str(e))
+    region = storage.create_drawing_region(
+        master_drawing_id,
+        label=body.label,
+        page=body.page,
+        geometry=body.geometry,
+        polygon_points=body.polygon_points,
+        inspection_type_tags=body.inspection_type_tags,
+        location_tags=body.location_tags,
+    )
 
     response = DrawingRegionResponse.model_validate(region)
     finish_idempotent_operation(
@@ -215,27 +204,24 @@ def update_drawing_region(
     if not updates:
         existing = storage.get_drawing_region(master_drawing_id, region_id)
         if existing is None:
-            raise app_error_from_http(status_code=404, detail="Drawing region not found")
+            raise NotFound("Drawing region not found")
         return DrawingRegionResponse.model_validate(existing)
 
-    try:
-        region = storage.update_drawing_region(
-            master_drawing_id,
-            region_id,
-            label=updates.get("label"),
-            page=updates.get("page"),
-            geometry=updates.get("geometry"),
-            polygon_points=updates["polygon_points"]
-            if "polygon_points" in updates
-            else ...,
-            inspection_type_tags=updates.get("inspection_type_tags"),
-            location_tags=updates.get("location_tags"),
-        )
-    except ValueError as e:
-        raise app_error_from_http(status_code=400, detail=str(e))
+    region = storage.update_drawing_region(
+        master_drawing_id,
+        region_id,
+        label=updates.get("label"),
+        page=updates.get("page"),
+        geometry=updates.get("geometry"),
+        polygon_points=updates["polygon_points"]
+        if "polygon_points" in updates
+        else ...,
+        inspection_type_tags=updates.get("inspection_type_tags"),
+        location_tags=updates.get("location_tags"),
+    )
 
     if region is None:
-        raise app_error_from_http(status_code=404, detail="Drawing region not found")
+        raise NotFound("Drawing region not found")
     return DrawingRegionResponse.model_validate(region)
 
 
@@ -255,4 +241,4 @@ def delete_drawing_region(
 
     deleted = storage.delete_drawing_region(master_drawing_id, region_id)
     if not deleted:
-        raise app_error_from_http(status_code=404, detail="Drawing region not found")
+        raise NotFound("Drawing region not found")

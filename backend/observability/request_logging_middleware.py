@@ -77,6 +77,7 @@ class RequestResponseLoggingMiddleware:
             logger.exception(
                 "request_failed",
                 extra={
+                    "code": "INTERNAL_ERROR",
                     "request_id": request_id,
                     "method": method,
                     "path": path,
@@ -91,6 +92,7 @@ class RequestResponseLoggingMiddleware:
             logger.info(
                 "request_complete",
                 extra={
+                    "code": "REQUEST_COMPLETE",
                     "request_id": request_id,
                     "method": method,
                     "path": path,
@@ -112,7 +114,7 @@ def _get_header(scope: Scope, header_name: bytes) -> Optional[str]:
             except Exception:
                 logger.warning(
                     "request_id_header_decode_failed",
-                    extra={"error_code": "REQUEST_ID_HEADER_INVALID"},
+                    extra={"code": "REQUEST_ID_HEADER_INVALID", "error_code": "REQUEST_ID_HEADER_INVALID"},
                 )
                 return None
     return None

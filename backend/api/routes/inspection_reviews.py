@@ -1,6 +1,4 @@
 """Human inspection reviews: pass / fail for an inspection run or region."""
-from errors import AppError, app_error_from_http
-
 from fastapi import APIRouter, Depends
 
 from database import get_db
@@ -22,19 +20,16 @@ def _submit_review(
     inspection_run_id: int,
     body: InspectionReviewSubmit,
 ) -> DrawingInspectionReviewResponse:
-    try:
-        row = storage.create_drawing_inspection_review(
-            project_id=project_id,
-            inspection_run_id=inspection_run_id,
-            outcome=body.outcome,
-            region_id=body.region_id,
-            overlay_id=body.overlay_id,
-            notes=body.notes,
-            reviewer_user_id=body.reviewer_user_id,
-        )
-        return DrawingInspectionReviewResponse.model_validate(row)
-    except ValueError as e:
-        raise app_error_from_http(status_code=400, detail=str(e)) from e
+    row = storage.create_drawing_inspection_review(
+        project_id=project_id,
+        inspection_run_id=inspection_run_id,
+        outcome=body.outcome,
+        region_id=body.region_id,
+        overlay_id=body.overlay_id,
+        notes=body.notes,
+        reviewer_user_id=body.reviewer_user_id,
+    )
+    return DrawingInspectionReviewResponse.model_validate(row)
 
 
 @router.post(
@@ -71,13 +66,10 @@ def list_inspection_reviews_for_run(
 ):
     """List reviews for an inspection run (newest first)."""
     storage = StorageService(db)
-    try:
-        rows = storage.list_drawing_inspection_reviews(
-            project_id=project_id,
-            inspection_run_id=inspection_run_id,
-        )
-    except ValueError as e:
-        raise app_error_from_http(status_code=400, detail=str(e)) from e
+    rows = storage.list_drawing_inspection_reviews(
+        project_id=project_id,
+        inspection_run_id=inspection_run_id,
+    )
     return DrawingInspectionReviewListResponse(
         items=[DrawingInspectionReviewResponse.model_validate(r) for r in rows],
     )

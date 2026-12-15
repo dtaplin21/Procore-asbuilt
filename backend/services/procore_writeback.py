@@ -19,6 +19,7 @@ from services.procore_writeback_contract import (
     build_writeback_contract,
     build_inspection_item_contract as _items_from_contract,
 )
+from errors import AppError, BadRequest, NotFound, ProjectNotFound
 from services.storage import StorageService
 
 logger = logging.getLogger(__name__)
@@ -44,11 +45,14 @@ def gather_observation_raw_records(
     storage = StorageService(db)
     project = storage.get_project(project_id)
     if project is None:
-        raise ValueError("Project not found")
+        raise ProjectNotFound("Project not found", details={"project_id": project_id})
 
     finding = storage.get_finding(finding_id, project_id=project_id)
     if finding is None:
-        raise ValueError("Finding not found or does not belong to project")
+        raise NotFound(
+            "Finding not found or does not belong to project",
+            details={"finding_id": finding_id, "project_id": project_id},
+        )
 
     return {
         "finding": finding,
@@ -312,8 +316,8 @@ def build_inspection_payload(
     """
     try:
         contract = build_writeback_contract(db, project_id, inspection_run_id)
-    except ValueError as exc:
-        return {}, str(exc)
+    except AppError as exc:
+        return {}, exc.message
 
     procore_payload = translate_contract_to_procore_payload(contract)
     run_ctx = contract.get("inspection_run") or {}
@@ -349,7 +353,7 @@ def build_writeback_payload_for_api(
     """
     payload, err = build_inspection_payload(db, project_id, inspection_run_id)
     if err:
-        raise ValueError(err)
+        raise BadRequest(err)
 
     # Remove internal _meta before sending to Procore
     out = {k: v for k, v in payload.items() if k != "_meta"}

@@ -1,7 +1,7 @@
 """Routes for contract-drawing markups. Mount with ``app.include_router(drawing_markups.router)``."""
 
 from __future__ import annotations
-from errors import AppError, app_error_from_http
+from errors import DrawingNotFound, NotFound
 
 from datetime import datetime
 from typing import Any
@@ -67,7 +67,7 @@ class MarkupOut(BaseModel):
 
 def _drawing_or_404(db: Session, drawing_id: int) -> None:
     if db.get(Drawing, drawing_id) is None:
-        raise app_error_from_http(404, f"drawing {drawing_id} not found")
+        raise DrawingNotFound("drawing {drawing_id} not found".format(drawing_id=drawing_id), details={"drawing_id": drawing_id})
 
 
 @router.get("/api/drawings/{drawing_id}/markups", response_model=list[MarkupOut])
@@ -79,40 +79,31 @@ def list_markups(
     db: Session = Depends(get_db),
 ):
     _drawing_or_404(db, drawing_id)
-    try:
-        return svc.list_markups(db, drawing_id, page=page, inspection_type=inspection_type, status=status)
-    except svc.MarkupError as exc:
-        raise app_error_from_http(422, str(exc)) from exc
+    return svc.list_markups(db, drawing_id, page=page, inspection_type=inspection_type, status=status)
 
 
 @router.post("/api/drawings/{drawing_id}/markups", response_model=MarkupOut, status_code=201)
 def create_markup(drawing_id: int, body: MarkupIn, db: Session = Depends(get_db), user: str = Depends(current_user_name)):
     _drawing_or_404(db, drawing_id)
-    try:
-        return svc.create_markup(
-            db, drawing_id=drawing_id, page=body.page, created_by=user, kind=body.kind, points=body.points,
-            label=body.label, inspection_type=body.inspection_type, status=body.status, color=body.color,
-        )
-    except svc.MarkupError as exc:
-        raise app_error_from_http(422, str(exc)) from exc
+    return svc.create_markup(
+        db, drawing_id=drawing_id, page=body.page, created_by=user, kind=body.kind, points=body.points,
+        label=body.label, inspection_type=body.inspection_type, status=body.status, color=body.color,
+    )
 
 
 @router.patch("/api/markups/{markup_id}", response_model=MarkupOut)
 def patch_markup(markup_id: int, body: MarkupPatch, db: Session = Depends(get_db)):
     row = svc.get_markup(db, markup_id)
     if row is None:
-        raise app_error_from_http(404, "markup not found")
-    try:
-        return svc.update_markup(db, row, body.model_dump(exclude_unset=True))
-    except svc.MarkupError as exc:
-        raise app_error_from_http(422, str(exc)) from exc
+        raise NotFound("markup not found")
+    return svc.update_markup(db, row, body.model_dump(exclude_unset=True))
 
 
 @router.delete("/api/markups/{markup_id}", status_code=204)
 def remove_markup(markup_id: int, db: Session = Depends(get_db)):
     row = svc.get_markup(db, markup_id)
     if row is None:
-        raise app_error_from_http(404, "markup not found")
+        raise NotFound("markup not found")
     svc.delete_markup(db, row)
 
 

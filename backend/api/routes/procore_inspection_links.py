@@ -1,7 +1,7 @@
 """Routes for Procore inspection AI sync, Cross-System RAG queries, discrepancies, and deep links."""
 
 from __future__ import annotations
-from errors import AppError, app_error, app_error_from_http
+from errors import BadRequest, DrawingNotFound, NotFound, ProcoreNotConnected, ProjectNotFound
 
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional, cast
@@ -142,7 +142,7 @@ async def list_drawing_inspection_links(
     """Return Procore deep-link matches for highlighted inspection markups on a drawing."""
     drawing = db.get(Drawing, drawing_id)
     if drawing is None:
-        raise app_error(404, f"drawing {drawing_id} not found", code="DRAWING_NOT_FOUND")
+        raise DrawingNotFound(f"drawing {drawing_id} not found")
 
     project = db.get(Project, cast(int, drawing.project_id)) if drawing.project_id else None
     company_id = cast(Optional[int], project.company_id) if project is not None else None
@@ -209,7 +209,7 @@ def list_drawing_discrepancies(
     """Return discrepancies detected by the Discrepancy Agent for a drawing."""
     drawing = db.get(Drawing, drawing_id)
     if drawing is None:
-        raise app_error(404, f"drawing {drawing_id} not found", code="DRAWING_NOT_FOUND")
+        raise DrawingNotFound(f"drawing {drawing_id} not found")
 
     q = db.query(InspectionDiscrepancy).filter(
         InspectionDiscrepancy.drawing_id == drawing_id
@@ -231,7 +231,7 @@ def list_project_discrepancies(
     """Return all open discrepancies across a project (including missing As-Built highlights)."""
     project = db.get(Project, project_id)
     if project is None:
-        raise app_error(404, f"project {project_id} not found", code="PROJECT_NOT_FOUND")
+        raise ProjectNotFound(f"project {project_id} not found")
 
     q = db.query(InspectionDiscrepancy).filter(
         InspectionDiscrepancy.project_id == project_id
@@ -252,7 +252,7 @@ def resolve_discrepancy(
     """Manually dismiss/resolve an open discrepancy so subsequent syncs do not recreate it."""
     row = db.get(InspectionDiscrepancy, discrepancy_id)
     if row is None:
-        raise app_error_from_http(404, f"discrepancy {discrepancy_id} not found")
+        raise NotFound(f"discrepancy {discrepancy_id} not found")
     row.status = "dismissed"
     row.updated_at = datetime.now(timezone.utc)
     db.commit()
@@ -276,7 +276,7 @@ async def query_cross_system_rag(
         if conn is not None:
             resolved_company_id = cast(int, conn.company_id)
     if resolved_company_id is None:
-        raise app_error_from_http(400, "Could not resolve companyId for RAG query.")
+        raise BadRequest("Could not resolve companyId for RAG query.")
 
     hits = await retrieve_rag_context(
         db,
@@ -311,10 +311,7 @@ async def trigger_procore_inspection_sync(
     """Run the Procore inspection AI agent, RAG indexer, and Discrepancy Agent immediately."""
     conn = _resolve_active_connection(db, company_id=company_id, project_id=project_id)
     if conn is None:
-        raise app_error_from_http(
-            400,
-            "No active Procore connection found. Connect your Procore account first.",
-        )
+        raise ProcoreNotConnected("No active Procore connection found. Connect your Procore account first.")
 
     resolved_company_id = cast(int, conn.company_id)
     company = db.get(Company, resolved_company_id)

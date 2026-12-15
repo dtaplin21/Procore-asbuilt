@@ -102,6 +102,13 @@ from services.dashboard import (
 logger = logging.getLogger(__name__)
 
 
+def _errors():
+    """Import typed errors at call time so storage can load while errors.py is initializing."""
+    import errors
+
+    return errors
+
+
 @dataclass(frozen=True)
 class DrawingDeletionImpact:
     """Row counts for UI confirmation / audit before hard-deleting a drawing."""
@@ -191,7 +198,10 @@ class StorageService:
         """User id for a JobQueue row. Creates a local user when the database has none."""
         project = self.get_project(project_id)
         if project is None:
-            raise ValueError(f"Project {project_id} not found")
+            raise _errors().ProjectNotFound(
+                f"Project {project_id} not found",
+                details={"project_id": project_id},
+            )
 
         membership = (
             self.db.query(UserCompany)
@@ -210,7 +220,7 @@ class StorageService:
         """Create a project with no drawings, evidence, or inspection runs."""
         cleaned = name.strip()
         if not cleaned:
-            raise ValueError("Project name is required")
+            raise _errors().BadRequest("Project name is required")
         company = self.ensure_local_company()
         project = Project(
             company_id=cast(int, company.id),
@@ -390,13 +400,20 @@ class StorageService:
         """Declare the canonical master sheet for a project via ``projects.master_drawing_id``."""
         project = self.get_project(project_id)
         if project is None:
-            raise ValueError(f"Project {project_id} not found")
+            raise _errors().ProjectNotFound(
+                f"Project {project_id} not found",
+                details={"project_id": project_id},
+            )
         drawing = self.get_drawing_by_id(drawing_id)
         if drawing is None:
-            raise ValueError(f"Drawing {drawing_id} not found")
+            raise _errors().DrawingNotFound(
+                f"Drawing {drawing_id} not found",
+                details={"drawing_id": drawing_id},
+            )
         if cast(int, drawing.project_id) != project_id:
-            raise ValueError(
-                f"Drawing {drawing_id} belongs to project {drawing.project_id}, not {project_id}"
+            raise _errors().Conflict(
+                f"Drawing {drawing_id} belongs to project {drawing.project_id}, not {project_id}",
+                details={"drawing_id": drawing_id, "project_id": project_id},
             )
 
         project.master_drawing_id = drawing_id  # type: ignore[assignment]
@@ -512,8 +529,9 @@ class StorageService:
     ) -> DrawingDeletionImpact:
         """Read-only counts for delete confirmation UIs. Raises if the drawing is not in the project."""
         if self.get_drawing(project_id, drawing_id) is None:
-            raise ValueError(
-                f"Drawing {drawing_id} not found in project {project_id}"
+            raise _errors().DrawingNotFound(
+                "Drawing not found",
+                details={"drawing_id": drawing_id, "project_id": project_id},
             )
         return self._drawing_deletion_impact_counts(project_id, drawing_id)
 
@@ -580,12 +598,13 @@ class StorageService:
         clears via FK when this drawing was the canonical master.
 
         Raises:
-            ValueError: If the drawing does not exist in the project.
+            DrawingNotFound: If the drawing does not exist in the project.
         """
         drawing = self.get_drawing(project_id, drawing_id)
         if drawing is None:
-            raise ValueError(
-                f"Drawing {drawing_id} not found in project {project_id}"
+            raise _errors().DrawingNotFound(
+                "Drawing not found",
+                details={"drawing_id": drawing_id, "project_id": project_id},
             )
 
         # Read-only impact (for future logging / parity with GET delete-summary).
@@ -649,12 +668,10 @@ class StorageService:
                     path.unlink(missing_ok=True)
                 elif path.is_dir():
                     rmtree(path, ignore_errors=True)
-            except OSError as exc:
-                logger.warning(
-                    "delete_drawing_hard: could not remove path %s: %s",
-                    path,
-                    exc,
-                )
+            except OSError:
+                from observability.side_effects import log_side_effect_failed
+
+                log_side_effect_failed(logger, "DRAWING_FILE_CLEANUP_FAILED", storage_path=str(path))
 
         from services import object_storage
 
@@ -670,7 +687,10 @@ class StorageService:
     ) -> Drawing:
         drawing = self.get_drawing_by_id(drawing_id)
         if not drawing:
-            raise ValueError(f"Drawing {drawing_id} not found")
+            raise _errors().DrawingNotFound(
+                f"Drawing {drawing_id} not found",
+                details={"drawing_id": drawing_id},
+            )
 
         setattr(drawing, "processing_status", status)
         setattr(drawing, "processing_error", error)
@@ -771,6 +791,8 @@ class StorageService:
                 inspection_type_tags=inspection_type_tags,
                 location_tags=location_tags,
             )
+        except ValueError as exc:
+            raise _errors().BadRequest(str(exc)) from exc
         except SQLAlchemyError:
             self.db.rollback()
             raise
@@ -815,6 +837,8 @@ class StorageService:
                 inspection_type_tags=inspection_type_tags,
                 location_tags=location_tags,
             )
+        except ValueError as exc:
+            raise _errors().BadRequest(str(exc)) from exc
         except SQLAlchemyError:
             self.db.rollback()
             raise
@@ -849,7 +873,10 @@ class StorageService:
     ) -> DrawingInspectionReview:
         run = self.get_inspection_run(project_id, inspection_run_id)
         if run is None:
-            raise ValueError("Inspection run not found for this project")
+            raise _errors().InspectionRunNotFound(
+                "Inspection run not found for this project",
+                details={"inspection_run_id": inspection_run_id, "project_id": project_id},
+            )
         master_drawing_id = cast(int, run.master_drawing_id)
 
         if region_id is not None:
@@ -859,9 +886,9 @@ class StorageService:
                 .first()
             )
             if region is None:
-                raise ValueError("Drawing region not found")
+                raise _errors().NotFound("Drawing region not found", details={"region_id": region_id})
             if cast(int, region.master_drawing_id) != master_drawing_id:
-                raise ValueError("Region does not belong to this review's master drawing")
+                raise _errors().BadRequest("Region does not belong to this review's master drawing")
 
         if overlay_id is not None:
             overlay = (
@@ -870,11 +897,11 @@ class StorageService:
                 .first()
             )
             if overlay is None:
-                raise ValueError("Drawing overlay not found")
+                raise _errors().NotFound("Drawing overlay not found", details={"overlay_id": overlay_id})
             if cast(int, overlay.master_drawing_id) != master_drawing_id:
-                raise ValueError("Overlay does not belong to this review's master drawing")
+                raise _errors().BadRequest("Overlay does not belong to this review's master drawing")
             if cast(int, overlay.inspection_run_id) != inspection_run_id:
-                raise ValueError("Overlay does not belong to this inspection run")
+                raise _errors().BadRequest("Overlay does not belong to this inspection run")
 
         now = datetime.now(timezone.utc)
         status = "passed" if outcome == "passed" else "failed"

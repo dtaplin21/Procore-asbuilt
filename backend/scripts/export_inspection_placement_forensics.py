@@ -36,6 +36,7 @@ from models.drawing_overlay import DrawingOverlay
 from models.drawing_text_element import DrawingTextElement
 from models.inspection_run import InspectionRun
 from models.models import Drawing, EvidenceRecord
+from errors import InspectionRunNotFound
 from services.inspection_index_export import build_inspection_index_inventory
 from services.master_sheet_line_inventory import get_master_sheet_line_inventory
 from services.storage import storage_key_to_abs_path
@@ -52,7 +53,10 @@ def _master_rendition_path(session, master_drawing_id: int, page: int) -> Path |
 def export_forensics(session, *, run_id: int) -> dict[str, Any]:
     run = session.get(InspectionRun, run_id)
     if run is None:
-        raise LookupError(f"run {run_id} not found")
+        raise InspectionRunNotFound(
+            "Inspection run not found",
+            details={"inspection_run_id": run_id},
+        )
     evidence_id = cast(int, run.evidence_id)
     master_id = cast(int, run.master_drawing_id)
     project_id = cast(int, run.project_id)

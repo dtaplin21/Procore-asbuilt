@@ -1,4 +1,4 @@
-from errors import AppError, app_error_from_http
+from errors import ProjectNotFound
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
@@ -19,7 +19,7 @@ def list_project_findings(
     """List findings for a project with serialized rows (includes workspaceLink when drawable)."""
     storage = StorageService(db)
     if storage.get_project(project_id) is None:
-        raise app_error_from_http(status_code=404, detail="Project not found")
+        raise ProjectNotFound("Project not found")
 
     service = FindingService(db)
     rows = service.list_project_findings(project_id, limit=limit)

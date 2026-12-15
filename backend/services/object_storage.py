@@ -89,8 +89,10 @@ def ensure_local_cached(storage_key: str, local_path: Path) -> Path:
         except Exception:
             tmp_path.unlink(missing_ok=True)
             raise
-    except Exception as exc:
-        logger.warning("gcs_download_failed key=%s error=%s", blob_name, exc)
+    except Exception:
+        from observability.side_effects import log_side_effect_failed
+
+        log_side_effect_failed(logger, "GCS_DOWNLOAD_FAILED", storage_key=blob_name)
     return local_path
 
 
@@ -104,8 +106,10 @@ def get_object_size(storage_key: str, local_path: Path) -> int | None:
     try:
         blob = _bucket().get_blob(blob_name)
         return int(blob.size) if blob is not None and blob.size is not None else None
-    except Exception as exc:
-        logger.warning("gcs_stat_failed key=%s error=%s", blob_name, exc)
+    except Exception:
+        from observability.side_effects import log_side_effect_failed
+
+        log_side_effect_failed(logger, "GCS_STAT_FAILED", storage_key=blob_name)
         return None
 
 
@@ -121,4 +125,6 @@ def delete_object(storage_key: str) -> None:
         # Ignore NotFound (404); log other errors without failing DB cleanup.
         status_code = getattr(exc, "code", None)
         if status_code != 404:
-            logger.warning("gcs_delete_failed key=%s error=%s", blob_name, exc)
+            from observability.side_effects import log_side_effect_failed
+
+            log_side_effect_failed(logger, "GCS_DELETE_FAILED", storage_key=blob_name)

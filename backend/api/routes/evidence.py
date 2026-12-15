@@ -1,4 +1,4 @@
-from errors import AppError, app_error, app_error_from_http, stored_failure
+from errors import AppError, BadRequest, Conflict, DomainValidationError, InspectionRunNotFound, NotFound, ProjectNotFound, UploadInvalid, stored_failure
 from typing import List, Optional, Any, cast
 import json
 import logging
@@ -19,7 +19,6 @@ from services.evidence_document_extraction import (
     ingest_evidence_upload_only,
 )
 from services.evidence_file_storage import (
-    UnsupportedEvidenceFileType,
     evidence_storage_dir,
     save_upload,
     storage_key_from_path,
@@ -78,11 +77,11 @@ async def upload_inspection_run_evidence(
     """Upload evidence against an inspection run; location match runs in the worker."""
     storage = StorageService(db)
     if storage.get_project(project_id) is None:
-        raise app_error_from_http(status_code=404, detail="Project not found")
+        raise ProjectNotFound("Project not found")
 
     run = storage.get_inspection_run(project_id, inspection_run_id)
     if run is None:
-        raise app_error_from_http(status_code=404, detail="Inspection run not found")
+        raise InspectionRunNotFound("Inspection run not found")
 
     master_drawing_id = cast(int, run.master_drawing_id)
     run_id = cast(int, run.id)
@@ -90,24 +89,19 @@ async def upload_inspection_run_evidence(
 
     try:
         if not file.filename:
-            raise app_error(400, "Missing filename", code="UPLOAD_INVALID")
+            raise UploadInvalid("Missing filename")
 
         file_bytes, content_type, original_name = read_and_validate_upload(
             file, category="evidence"
         )
         if not file_bytes:
-            raise app_error(400, "Uploaded file is empty.", code="UPLOAD_INVALID")
+            raise UploadInvalid("Uploaded file is empty.")
 
-        try:
-            saved_path = save_upload(
-                original_name,
-                file_bytes,
-                storage_root=evidence_storage_dir(project_id),
-            )
-        except UnsupportedEvidenceFileType as exc:
-            raise app_error(415, str(exc), code="UPLOAD_TYPE_NOT_ALLOWED") from exc
-        except ValueError as exc:
-            raise app_error(400, str(exc), code="UPLOAD_INVALID") from exc
+        saved_path = save_upload(
+            original_name,
+            file_bytes,
+            storage_root=evidence_storage_dir(project_id),
+        )
 
         storage_key = storage_key_from_path(saved_path)
 
@@ -144,13 +138,8 @@ async def upload_inspection_run_evidence(
             ),
         )
         if not upload_ok:
-            raise app_error_from_http(
-                status_code=422,
-                detail=(
-                    "Could not read the uploaded evidence file. It may be "
-                    "corrupted, password-protected, or an unsupported format."
-                ),
-            )
+            raise DomainValidationError("Could not read the uploaded evidence file. It may be "
+                    "corrupted, password-protected, or an unsupported format.")
 
         region_load = build_region_index(db, master_drawing_id)
 
@@ -177,15 +166,9 @@ async def upload_inspection_run_evidence(
     except AppError as exc:
         _fail_inspection_run_on_upload_error(storage, run_id, exc.message)
         raise
-    except Exception as exc:
-        logger.exception(
-            "upload_inspection_run_evidence failed for run_id=%s project_id=%s",
-            run_id,
-            project_id,
-        )
-        message = "Evidence upload failed"
-        _fail_inspection_run_on_upload_error(storage, run_id, message)
-        raise app_error_from_http(status_code=500, detail=message) from exc
+    except Exception:
+        _fail_inspection_run_on_upload_error(storage, run_id, "Evidence upload failed")
+        raise
 
 
 @router.post("/api/projects/{project_id}/evidence", response_model=EvidenceRecordResponse)
@@ -213,14 +196,11 @@ async def upload_evidence(
     Returns: EvidenceRecordResponse with file_url for download
     """
     if not file.filename:
-        raise app_error(400, "Missing filename", code="UPLOAD_INVALID")
+        raise UploadInvalid("Missing filename")
 
     type_lower = type.strip().lower() if type else None
     if type_lower not in ("spec", "inspection_doc"):
-        raise app_error_from_http(
-            status_code=400,
-            detail="type must be 'spec' or 'inspection_doc'",
-        )
+        raise BadRequest("type must be 'spec' or 'inspection_doc'")
 
     file_bytes, content_type, original_name = read_and_validate_upload(file, category="evidence")
     checksum = sha256_bytes(file_bytes)
@@ -232,16 +212,13 @@ async def upload_evidence(
     }
     scope = f"evidence_upload:{project_id}:{checksum}:{type_lower}"
 
-    try:
-        idem_row, should_execute = begin_idempotent_operation(
-            db,
-            scope=scope,
-            idempotency_key=idempotency_key,
-            request_payload=request_fingerprint,
-            ttl_minutes=60,
-        )
-    except ValueError as e:
-        raise app_error_from_http(status_code=400, detail=str(e))
+    idem_row, should_execute = begin_idempotent_operation(
+        db,
+        scope=scope,
+        idempotency_key=idempotency_key,
+        request_payload=request_fingerprint,
+        ttl_minutes=60,
+    )
 
     if not should_execute:
         row_status = getattr(idem_row, "status", None)
@@ -249,13 +226,13 @@ async def upload_evidence(
         if row_status == "completed" and cached_resp:
             return EvidenceRecordResponse(**cached_resp)
         if row_status == "in_progress":
-            raise app_error_from_http(status_code=409, detail="Request already in progress")
+            raise Conflict("Request already in progress")
         if row_status == "failed" and cached_resp:
             return EvidenceRecordResponse(**cached_resp)
 
     proj = db.query(Project).filter(Project.id == project_id).first()
     if not proj:
-        raise app_error_from_http(status_code=404, detail="Project not found")
+        raise ProjectNotFound("Project not found")
 
     storage_key = save_upload_from_bytes(
         file_bytes, project_id, category="evidence", content_type=content_type, original_name=original_name
@@ -266,7 +243,7 @@ async def upload_evidence(
         try:
             parsed_meta = json.loads(meta)
         except json.JSONDecodeError:
-            raise app_error_from_http(status_code=400, detail="Invalid meta JSON")
+            raise BadRequest("Invalid meta JSON")
 
     evidence_title = title if title else original_name
 
@@ -326,7 +303,7 @@ def list_evidence(
     # Verify project exists
     proj = db.query(Project).filter(Project.id == project_id).first()
     if not proj:
-        raise app_error_from_http(status_code=404, detail="Project not found")
+        raise ProjectNotFound("Project not found")
 
     service = StorageService(db)
     type_param = type.strip().lower() if type else None
@@ -359,7 +336,7 @@ def get_evidence(
     evidence = service.get_evidence_record(project_id, evidence_id)
     
     if not evidence:
-        raise app_error_from_http(status_code=404, detail="Evidence not found")
+        raise NotFound("Evidence not found")
     
     # Set file_url to point to /file endpoint
     evidence.file_url = f"/api/projects/{project_id}/evidence/{evidence.id}/file"
@@ -385,15 +362,15 @@ def download_evidence_file(
     service = StorageService(db)
     evidence = service.get_evidence_record(project_id, evidence_id)
     if not evidence:
-        raise app_error_from_http(status_code=404, detail="Evidence not found")
+        raise NotFound("Evidence not found")
 
     storage_key = cast(Optional[str], evidence.storage_key)
     if not storage_key:
-        raise app_error_from_http(status_code=404, detail="No file available")
+        raise NotFound("No file available")
 
     path = get_file_path(storage_key)
     if not path.exists():
-        raise app_error_from_http(status_code=404, detail="File missing on disk")
+        raise NotFound("File missing on disk")
 
     content_type = cast(Optional[str], evidence.content_type) or "application/octet-stream"
     filename = cast(Optional[str], evidence.title) or "download"

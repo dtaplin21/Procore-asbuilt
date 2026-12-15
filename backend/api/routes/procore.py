@@ -7,7 +7,7 @@ from services.storage import StorageService
 from services.rfi_ingestion import ingest_rfis_for_project
 from models.schemas import RfiIngestionResponse
 from typing import Optional, cast
-from errors import AppError, app_error_from_http, ProcoreNotConnected
+from errors import Conflict, ProcoreNotConnected, ProjectNotFound
 from services.procore_connection_store import get_active_connection
 
 from services.idempotency import (
@@ -31,16 +31,13 @@ async def sync_procore(
     scope = f"procore_sync:{user_id}:{project_id or 'all'}:{sync_type}"
     request_payload = {"user_id": user_id, "project_id": project_id}
 
-    try:
-        idem_row, should_execute = begin_idempotent_operation(
-            db,
-            scope=scope,
-            idempotency_key=idempotency_key,
-            request_payload=request_payload,
-            ttl_minutes=60,
-        )
-    except ValueError as e:
-        raise app_error_from_http(status_code=400, detail=str(e))
+    idem_row, should_execute = begin_idempotent_operation(
+        db,
+        scope=scope,
+        idempotency_key=idempotency_key,
+        request_payload=request_payload,
+        ttl_minutes=60,
+    )
 
     if not should_execute:
         row_status = getattr(idem_row, "status", None)
@@ -48,7 +45,7 @@ async def sync_procore(
         if row_status == "completed":
             return cached_resp
         if row_status == "in_progress":
-            raise app_error_from_http(status_code=409, detail="Sync already in progress")
+            raise Conflict("Sync already in progress")
         if row_status == "failed":
             return cached_resp
 
@@ -90,7 +87,7 @@ async def ingest_project_rfis(
 
     project = storage.get_project(project_id)
     if project is None:
-        raise app_error_from_http(status_code=404, detail="Project not found")
+        raise ProjectNotFound("Project not found")
 
     records = await ingest_rfis_for_project(
         db,

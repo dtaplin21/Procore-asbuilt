@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from errors import UploadInvalid
 from services.evidence_file_storage import (
     UnsupportedEvidenceFileType,
     delete_upload,
@@ -26,7 +27,7 @@ def test_save_upload_rejects_unknown_extension(tmp_path: Path) -> None:
 
 
 def test_save_upload_rejects_empty_bytes(tmp_path: Path) -> None:
-    with pytest.raises(ValueError, match="empty"):
+    with pytest.raises(UploadInvalid, match="empty"):
         save_upload("report.pdf", b"", storage_root=tmp_path)
 
 
