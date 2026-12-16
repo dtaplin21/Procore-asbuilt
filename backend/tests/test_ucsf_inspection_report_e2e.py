@@ -163,26 +163,20 @@ def test_ucsf_report_end_to_end_pipeline(
         },
         db,
     )
-    assert status in ("matched", "needs_review", "no_match")
-
+    assert status == "no_match"
     candidate = (
         db.query(DrawingMatchCandidate)
         .filter(DrawingMatchCandidate.inspection_id == file_id)
         .order_by(DrawingMatchCandidate.rank.asc())
         .first()
     )
-    assert candidate is not None
-    assert float(cast(float, candidate.score)) > 0
-
-    overlay = (
+    assert candidate is None
+    assert (
         db.query(DrawingOverlay)
         .filter(DrawingOverlay.inspection_run_id == run.id)
-        .one()
+        .count()
+        == 0
     )
-    meta = cast(dict, overlay.meta)
-    assert meta["match_status"] in ("matched", "needs_review", "no_match")
-    assert "confidence" not in meta
-    assert "score" not in meta
 
     if status == "matched":
         assert float(cast(float, candidate.score)) >= MATCH_SCORE_THRESHOLD

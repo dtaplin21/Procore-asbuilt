@@ -140,15 +140,12 @@ describe("InspectionRunsPanel", () => {
     expect(screen.getByText("Final — Roof")).toBeInTheDocument();
   });
 
-  it("polls match status by evidence id for the selected run", () => {
+  it("does not poll placement status for the selected run", () => {
     renderPanel(
       <InspectionRunsPanel projectId={2} masterDrawingId={10} selectedRunId={1} />
     );
 
-    expect(useInspectionMatchStatusMock).toHaveBeenCalledWith("5", {
-      drawingId: "10",
-      runId: "1",
-    });
+    expect(useInspectionMatchStatusMock).not.toHaveBeenCalled();
   });
 
   it("uploads evidence to the document pipeline for the selected run", async () => {

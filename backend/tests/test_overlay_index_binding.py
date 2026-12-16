@@ -115,7 +115,6 @@ def test_reindex_enqueues_one_match_only_job_per_run(db: Session) -> None:
         inspection_run_id=cast(int, run.id),
     )
 
-    assert enqueue_rematch_after_master_reindex(db, drawing_id) == 1
     assert enqueue_rematch_after_master_reindex(db, drawing_id) == 0
 
     jobs = (
@@ -126,7 +125,4 @@ def test_reindex_enqueues_one_match_only_job_per_run(db: Session) -> None:
         )
         .all()
     )
-    assert len(jobs) == 1
-    payload = cast(dict, jobs[0].input_data)
-    assert payload["match_only"] is True
-    assert payload["inspection_run_id"] == cast(int, run.id)
+    assert jobs == []

@@ -8,7 +8,7 @@
  */
 
 import type { InspectionRun as SchemaInspectionRun } from "@shared/schema";
-import { FileSearch, Link2, Loader2, MapPin, Trash2 } from "lucide-react";
+import { FileSearch, Link2, Loader2, Trash2 } from "lucide-react";
 
 import {
   AlertDialog,
@@ -152,8 +152,6 @@ function InspectionPipelineButtons({
 
   const reindexLabel =
     pending && pendingAction === "reindex" ? "Indexing…" : "Re-index files";
-  const rematchLabel =
-    pending && pendingAction === "rematch" ? "Placing…" : "Re-run placement";
 
   const indexInventoryHref =
     projectId != null ? inspectionRunIndexInventoryUrl(projectId, String(runId)) : null;
@@ -197,26 +195,6 @@ function InspectionPipelineButtons({
             />
           </Button>
         ) : null}
-        {onRematch ? (
-          <Button
-            type="button"
-            variant="outline"
-            size="icon"
-            className="h-8 w-8 shrink-0"
-            disabled={disabled || pending}
-            title={rematchLabel}
-            aria-label={rematchLabel}
-            data-testid={`inspection-run-rematch-${runId}`}
-            onClick={(event) => {
-              event.stopPropagation();
-              onRematch(runId);
-            }}
-          >
-            <MapPin
-              className={`h-3.5 w-3.5 ${pending && pendingAction === "rematch" ? "animate-pulse" : ""}`}
-            />
-          </Button>
-        ) : null}
       </>
     );
   }
@@ -242,17 +220,6 @@ function InspectionPipelineButtons({
           onClick={() => onReindex(runId)}
         >
           {reindexLabel}
-        </button>
-      ) : null}
-      {onRematch ? (
-        <button
-          type="button"
-          className="text-sm text-primary hover:underline disabled:cursor-not-allowed disabled:opacity-50"
-          disabled={disabled || pending}
-          data-testid={`inspection-run-rematch-${runId}`}
-          onClick={() => onRematch(runId)}
-        >
-          {rematchLabel}
         </button>
       ) : null}
     </span>

@@ -99,25 +99,9 @@ def rematch_inspection_run(
     project_id: int,
     run_id: int,
 ) -> tuple[int, int]:
-    """Enqueue location matching only (uses indexed clues; does not re-follow PDF links)."""
+    """Inspections are no longer placed on master drawings."""
     _load_run_context(db, project_id=project_id, run_id=run_id)
-    run = db.get(InspectionRun, run_id)
-    assert run is not None
-    evidence_id = cast(int, run.evidence_id)
-    master_drawing_id = cast(int, run.master_drawing_id)
-
-    _mark_run_processing(db, run_id)
-
-    job = enqueue_inspection_match_job(
-        db,
-        project_id=project_id,
-        inspection_id=str(evidence_id),
-        drawing_id=master_drawing_id,
-        page=1,
-        inspection_run_id=run_id,
-        match_only=True,
-    )
-    return run_id, cast(int, job.id)
+    return run_id, 0
 
 
 def reprocess_inspection_run(
@@ -126,7 +110,7 @@ def reprocess_inspection_run(
     project_id: int,
     run_id: int,
 ) -> tuple[int, int]:
-    """Enqueue index + match in one worker job (index phase then placement phase)."""
+    """Enqueue file indexing. Placement on the master drawing is not run."""
     _load_run_context(db, project_id=project_id, run_id=run_id)
     run = db.get(InspectionRun, run_id)
     assert run is not None
@@ -144,7 +128,6 @@ def reprocess_inspection_run(
         page=1,
         inspection_run_id=run_id,
         index_only=True,
-        chain_match=True,
         force_investigate=True,
     )
     return run_id, cast(int, job.id)

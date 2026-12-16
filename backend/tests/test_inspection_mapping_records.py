@@ -147,11 +147,11 @@ def fake_document_pipeline() -> Iterator[None]:
     ]
     with (
         patch(
-            "ai.pipelines.inspection_mapping.extract_document",
+            "ai.pipelines.overlay_mapping.extract_document",
             return_value=document,
         ),
         patch(
-            "ai.pipelines.inspection_mapping.extract_positioned_terms",
+            "ai.pipelines.overlay_mapping.extract_positioned_terms",
             return_value=positioned,
         ),
     ):
@@ -183,10 +183,10 @@ def test_map_document_to_overlays_reference_lookup(fake_document_pipeline: None)
 
 def test_map_document_to_overlays_unresolved_when_no_terms() -> None:
     with patch(
-        "ai.pipelines.inspection_mapping.extract_positioned_terms",
+        "ai.pipelines.overlay_mapping.extract_positioned_terms",
         return_value=[],
     ), patch(
-        "ai.pipelines.inspection_mapping.extract_document",
+        "ai.pipelines.overlay_mapping.extract_document",
         return_value=ExtractedDocument(SourceFormat.IMAGE, 1, []),
     ):
         overlays, unresolved = map_document_to_overlays(

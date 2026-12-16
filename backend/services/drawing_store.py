@@ -1,0 +1,227 @@
+"""Drawing rows and rendered pages.
+
+StorageService delegates here. Callers keep the same methods. A failed
+create rolls back the new row and does not change the project master.
+"""
+
+from __future__ import annotations
+
+from typing import List, Optional, cast
+
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
+
+from models.models import Drawing, DrawingRendition
+
+
+def _errors():
+    import errors
+
+    return errors
+
+
+def get_drawing(db: Session, project_id: int, drawing_id: int) -> Optional[Drawing]:
+    return (
+        db.query(Drawing)
+        .filter(Drawing.project_id == project_id, Drawing.id == drawing_id)
+        .first()
+    )
+
+
+def drawing_exists_in_project(db: Session, project_id: int, drawing_id: int) -> bool:
+    row = (
+        db.query(Drawing.id)
+        .filter(Drawing.project_id == project_id, Drawing.id == drawing_id)
+        .first()
+    )
+    return row is not None
+
+
+def get_drawing_by_id(db: Session, drawing_id: int) -> Optional[Drawing]:
+    return db.query(Drawing).filter(Drawing.id == drawing_id).first()
+
+
+def list_drawings(db: Session, project_id: int) -> List[Drawing]:
+    return (
+        db.query(Drawing)
+        .filter(Drawing.project_id == project_id)
+        .order_by(Drawing.created_at.desc(), Drawing.id.desc())
+        .all()
+    )
+
+
+def set_project_master(db: Session, project_id: int, drawing_id: int) -> None:
+    """Declare the canonical master sheet. Does not commit."""
+    from services.project_store import get_project
+
+    project = get_project(db, project_id)
+    if project is None:
+        raise _errors().ProjectNotFound(
+            f"Project {project_id} not found",
+            details={"project_id": project_id},
+        )
+    drawing = get_drawing_by_id(db, drawing_id)
+    if drawing is None:
+        raise _errors().DrawingNotFound(
+            f"Drawing {drawing_id} not found",
+            details={"drawing_id": drawing_id},
+        )
+    if cast(int, drawing.project_id) != project_id:
+        raise _errors().Conflict(
+            f"Drawing {drawing_id} belongs to project {drawing.project_id}, not {project_id}",
+            details={"drawing_id": drawing_id, "project_id": project_id},
+        )
+    project.master_drawing_id = drawing_id  # type: ignore[assignment]
+
+
+def project_has_no_canonical_master(db: Session, project_id: int) -> bool:
+    from services.project_store import get_project
+
+    project = get_project(db, project_id)
+    return project is not None and getattr(project, "master_drawing_id", None) is None
+
+
+def create_drawing(
+    db: Session,
+    project_id: int,
+    *,
+    source: str,
+    name: str,
+    storage_key: str,
+    content_type: str,
+    page_count: Optional[int] = None,
+) -> Drawing:
+    """Persist a new drawing row and set it as the project canonical master."""
+    drawing = Drawing(
+        project_id=project_id,
+        source=source,
+        name=name,
+        storage_key=storage_key,
+        content_type=content_type,
+        page_count=page_count,
+    )
+    db.add(drawing)
+    try:
+        db.flush()
+        set_project_master(db, project_id, cast(int, drawing.id))
+        db.commit()
+    except SQLAlchemyError:
+        db.rollback()
+        raise
+    db.refresh(drawing)
+    return drawing
+
+
+def create_auxiliary_drawing(
+    db: Session,
+    project_id: int,
+    *,
+    source: str,
+    name: str,
+    storage_key: str,
+    content_type: str,
+    original_filename: str,
+    page_count: Optional[int] = None,
+) -> Drawing:
+    """Persist a linked install-sheet drawing without changing the project master."""
+    drawing = Drawing(
+        project_id=project_id,
+        source=source,
+        name=name,
+        storage_key=storage_key,
+        content_type=content_type,
+        page_count=page_count,
+        original_filename=original_filename,
+    )
+    db.add(drawing)
+    try:
+        db.commit()
+    except SQLAlchemyError:
+        db.rollback()
+        raise
+    db.refresh(drawing)
+    return drawing
+
+
+def set_drawing_processing_status(
+    db: Session,
+    drawing_id: int,
+    status: str,
+    error: Optional[str] = None,
+    page_count: Optional[int] = None,
+) -> Drawing:
+    drawing = get_drawing_by_id(db, drawing_id)
+    if not drawing:
+        raise _errors().DrawingNotFound(
+            f"Drawing {drawing_id} not found",
+            details={"drawing_id": drawing_id},
+        )
+    setattr(drawing, "processing_status", status)
+    setattr(drawing, "processing_error", error)
+    if page_count is not None:
+        setattr(drawing, "page_count", page_count)
+    db.add(drawing)
+    db.commit()
+    db.refresh(drawing)
+    return drawing
+
+
+def upsert_drawing_rendition(
+    db: Session,
+    drawing_id: int,
+    page_number: int,
+    image_storage_key: str,
+    mime_type: str,
+    width_px: Optional[int],
+    height_px: Optional[int],
+    file_size: Optional[int],
+    render_status: str = "ready",
+    error_message: Optional[str] = None,
+) -> DrawingRendition:
+    rendition = (
+        db.query(DrawingRendition)
+        .filter(
+            DrawingRendition.drawing_id == drawing_id,
+            DrawingRendition.page_number == page_number,
+        )
+        .first()
+    )
+    if rendition is None:
+        rendition = DrawingRendition(
+            drawing_id=drawing_id,
+            page_number=page_number,
+        )
+    setattr(rendition, "image_storage_key", image_storage_key)
+    setattr(rendition, "mime_type", mime_type)
+    setattr(rendition, "width_px", width_px)
+    setattr(rendition, "height_px", height_px)
+    setattr(rendition, "file_size", file_size)
+    setattr(rendition, "render_status", render_status)
+    setattr(rendition, "error_message", error_message)
+    db.add(rendition)
+    db.commit()
+    db.refresh(rendition)
+    return rendition
+
+
+def get_drawing_rendition(
+    db: Session, drawing_id: int, page_number: int
+) -> Optional[DrawingRendition]:
+    return (
+        db.query(DrawingRendition)
+        .filter(
+            DrawingRendition.drawing_id == drawing_id,
+            DrawingRendition.page_number == page_number,
+            DrawingRendition.render_status == "ready",
+        )
+        .first()
+    )
+
+
+def list_drawing_renditions(db: Session, drawing_id: int) -> List[DrawingRendition]:
+    return (
+        db.query(DrawingRendition)
+        .filter(DrawingRendition.drawing_id == drawing_id)
+        .order_by(DrawingRendition.page_number.asc())
+        .all()
+    )

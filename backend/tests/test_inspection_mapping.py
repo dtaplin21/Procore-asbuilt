@@ -114,8 +114,8 @@ def inspection_run(
     return run
 
 
-@patch("ai.pipelines.inspection_mapping._extract_outcomes_llm")
-@patch("ai.pipelines.inspection_mapping._classify_inspection_type_llm")
+@patch("ai.pipelines.inspection_run_job._extract_outcomes_llm")
+@patch("ai.pipelines.inspection_run_job._classify_inspection_type_llm")
 def test_run_inspection_mapping_complete_success(
     mock_classify_llm: MagicMock,
     mock_extract_llm: MagicMock,
@@ -151,9 +151,9 @@ def test_run_inspection_mapping_complete_success(
     assert getattr(inspection_run, "inspection_type", None) == "hvac"
 
 
-@patch("ai.pipelines.inspection_mapping._extract_outcomes_llm")
-@patch("ai.pipelines.inspection_mapping._classify_inspection_type_llm")
-@patch("ai.pipelines.inspection_mapping._lookup_inspection_type_from_evidence")
+@patch("ai.pipelines.inspection_run_job._extract_outcomes_llm")
+@patch("ai.pipelines.inspection_run_job._classify_inspection_type_llm")
+@patch("ai.pipelines.inspection_run_job._lookup_inspection_type_from_evidence")
 def test_run_inspection_mapping_llm_classify_when_no_lookup(
     mock_lookup: MagicMock,
     mock_classify_llm: MagicMock,
@@ -178,8 +178,8 @@ def test_run_inspection_mapping_llm_classify_when_no_lookup(
     mock_classify_llm.assert_called_once()
 
 
-@patch("ai.pipelines.inspection_mapping._extract_outcomes_llm")
-@patch("ai.pipelines.inspection_mapping._classify_inspection_type_llm")
+@patch("ai.pipelines.inspection_run_job._extract_outcomes_llm")
+@patch("ai.pipelines.inspection_run_job._classify_inspection_type_llm")
 def test_run_inspection_mapping_fail_creates_finding(
     mock_classify_llm: MagicMock,
     mock_extract_llm: MagicMock,
@@ -203,9 +203,9 @@ def test_run_inspection_mapping_fail_creates_finding(
     assert len(ctx["drawing_overlays"]) >= 1
 
 
-@patch("ai.pipelines.inspection_mapping._load_evidence_and_master")
-@patch("ai.pipelines.inspection_mapping._extract_outcomes_llm")
-@patch("ai.pipelines.inspection_mapping._classify_inspection_type_llm")
+@patch("ai.pipelines.inspection_run_job._load_evidence_and_master")
+@patch("ai.pipelines.inspection_run_job._extract_outcomes_llm")
+@patch("ai.pipelines.inspection_run_job._classify_inspection_type_llm")
 def test_run_inspection_mapping_master_drawing_not_found(
     mock_classify_llm: MagicMock,
     mock_extract_llm: MagicMock,
@@ -244,8 +244,8 @@ def test_run_inspection_mapping_master_drawing_not_found(
     assert '"code"' in str(getattr(run, "error_message", "") or "")
 
 
-@patch("ai.pipelines.inspection_mapping._extract_outcomes_llm")
-@patch("ai.pipelines.inspection_mapping._classify_inspection_type_llm")
+@patch("ai.pipelines.inspection_run_job._extract_outcomes_llm")
+@patch("ai.pipelines.inspection_run_job._classify_inspection_type_llm")
 def test_run_inspection_mapping_no_evidence_uses_unknown(
     mock_classify_llm: MagicMock,
     mock_extract_llm: MagicMock,

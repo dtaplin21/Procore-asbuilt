@@ -193,19 +193,11 @@ def test_run_inspection_match_job_calls_agent(
         db,
     )
 
-    assert status == "matched"
+    assert status == "no_match"
     db.refresh(run)
     assert run.status == "complete"
     assert run.completed_at is not None
-    mock_agent.run.assert_called_once_with(
-        db,
-        evidence_id=int(file_id),
-        master_drawing_id=master_drawing_id,
-        page=1,
-        inspection_run_id=cast(int, run.id),
-        force_investigate=False,
-        investigate=True,
-    )
+    mock_agent.run.assert_not_called()
 
 
 @patch("ai.agents.evidence_dossier.index_evidence_attachments")
@@ -283,15 +275,7 @@ def test_run_inspection_match_job_force_investigate(mock_agent_cls, db: Session)
         db,
     )
 
-    mock_agent.run.assert_called_once_with(
-        db,
-        evidence_id=int(file_id),
-        master_drawing_id=master_drawing_id,
-        page=1,
-        inspection_run_id=cast(int, run.id),
-        force_investigate=True,
-        investigate=True,
-    )
+    mock_agent.run.assert_not_called()
 
 
 @patch("services.inspection_matching_jobs.InspectionLocationAgent")
@@ -331,26 +315,19 @@ def test_run_inspection_match_job_matched(mock_agent_cls, db: Session):
         db,
     )
 
-    assert status == "matched"
-    overlay = (
+    assert status == "no_match"
+    assert (
         db.query(DrawingOverlay)
         .filter(DrawingOverlay.inspection_run_id == run.id)
-        .one()
+        .count()
+        == 0
     )
-    meta = cast(dict, overlay.meta)
-    assert meta["match_status"] == "matched"
-    assert "confidence" not in meta
-    assert overlay.geometry is not None
-
-    candidate = (
+    assert (
         db.query(DrawingMatchCandidate)
         .filter(DrawingMatchCandidate.inspection_id == file_id)
-        .order_by(DrawingMatchCandidate.rank.asc())
-        .first()
+        .count()
+        == 0
     )
-    assert candidate is not None
-    assert float(cast(float, candidate.score)) >= MATCH_SCORE_THRESHOLD
-    assert cast(str, candidate.source) == "inspection_location_agent"
 
 
 @patch("services.inspection_matching_jobs.InspectionLocationAgent")
@@ -392,15 +369,13 @@ def test_run_inspection_match_job_weak_match_still_placed(mock_agent_cls, db: Se
         db,
     )
 
-    assert status == "matched"
-    overlay = (
+    assert status == "no_match"
+    assert (
         db.query(DrawingOverlay)
         .filter(DrawingOverlay.inspection_run_id == run.id)
-        .one()
+        .count()
+        == 0
     )
-    meta = cast(dict, overlay.meta)
-    assert meta["match_status"] == "matched"
-    assert overlay.geometry is not None
 
 
 @patch("services.inspection_matching_jobs.InspectionLocationAgent")
@@ -436,13 +411,12 @@ def test_run_inspection_match_job_unresolved_is_no_match(mock_agent_cls, db: Ses
     )
 
     assert status == "no_match"
-    overlay = (
+    assert (
         db.query(DrawingOverlay)
         .filter(DrawingOverlay.inspection_run_id == run.id)
-        .one()
+        .count()
+        == 0
     )
-    meta = cast(dict, overlay.meta)
-    assert meta["match_status"] == "no_match"
 
 
 @patch("services.inspection_matching_jobs.InspectionLocationAgent")
@@ -554,7 +528,7 @@ def test_run_inspection_match_job_uses_explicit_run_id_over_id_collision(
         db.query(DrawingOverlay)
         .filter(DrawingOverlay.inspection_run_id == new_run.id)
         .count()
-        == 1
+        == 0
     )
     assert (
         db.query(DrawingOverlay)
@@ -597,16 +571,14 @@ def test_maybe_enqueue_inspection_match_after_extraction_defers_when_index_not_r
 
     assert job is None
     evidence = db.query(EvidenceRecord).filter(EvidenceRecord.id == evidence_id).one()
-    meta = cast(dict, evidence.meta)
-    assert DEFERRED_MATCH_META_KEY in meta
-
-    overlay = (
+    meta = cast(dict, evidence.meta or {})
+    assert DEFERRED_MATCH_META_KEY not in meta
+    assert (
         db.query(DrawingOverlay)
         .filter(DrawingOverlay.inspection_run_id == run.id)
-        .one()
+        .count()
+        == 0
     )
-    overlay_meta = cast(dict, overlay.meta)
-    assert overlay_meta["match_status"] == "index_pending"
     assert _match_job_count_for_inspection(db, file_id) == 0
 
 
@@ -642,11 +614,8 @@ def test_flush_deferred_inspection_matches_enqueues_after_index(db: Session) -> 
     before = _match_job_count_for_inspection(db, file_id)
     enqueued = flush_deferred_inspection_matches_for_drawing(db, drawing_id)
 
-    assert enqueued == 1
-    evidence = db.query(EvidenceRecord).filter(EvidenceRecord.id == evidence_id).one()
-    meta = cast(dict, evidence.meta or {})
-    assert DEFERRED_MATCH_META_KEY not in meta
-    assert _match_job_count_for_inspection(db, file_id) == before + 1
+    assert enqueued == 0
+    assert _match_job_count_for_inspection(db, file_id) == before
 
 
 def test_flush_linked_auxiliary_drawing_re_enqueues_match(db: Session) -> None:
@@ -697,5 +666,5 @@ def test_flush_linked_auxiliary_drawing_re_enqueues_match(db: Session) -> None:
         db, cast(int, auxiliary.id)
     )
 
-    assert enqueued == 1
-    assert _match_job_count_for_inspection(db, file_id) == before + 1
+    assert enqueued == 0
+    assert _match_job_count_for_inspection(db, file_id) == before

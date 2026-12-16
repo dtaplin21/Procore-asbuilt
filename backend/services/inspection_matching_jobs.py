@@ -202,33 +202,10 @@ def maybe_enqueue_inspection_match_job(
     user_id: Optional[int] = None,
     inspection_run_id: Optional[int] = None,
 ) -> JobQueue | None:
-    """Enqueue clue-based matching when project, inspection, and master drawing are known."""
-    if project_id is None or not inspection_id or master_drawing_id is None:
-        return None
+    """Inspections are no longer placed on master drawings."""
+    del db, project_id, inspection_id, master_drawing_id, page, user_id, inspection_run_id
+    return None
 
-    safe_page = page if page >= 1 else 1
-
-    try:
-        return enqueue_inspection_match_job(
-            db,
-            project_id=project_id,
-            inspection_id=str(inspection_id),
-            drawing_id=master_drawing_id,
-            page=safe_page,
-            user_id=user_id,
-            inspection_run_id=inspection_run_id,
-        )
-    except Exception:
-        logger.exception(
-            "inspection_match_enqueue_failed",
-            extra={
-                "project_id": project_id,
-                "inspection_id": inspection_id,
-                "master_drawing_id": master_drawing_id,
-                "page": safe_page,
-            },
-        )
-        return None
 
 
 def _defer_inspection_match(
@@ -276,193 +253,36 @@ def maybe_enqueue_inspection_match_after_extraction(
     user_id: Optional[int] = None,
     inspection_run_id: Optional[int] = None,
 ) -> JobQueue | None:
-    """Enqueue clue matching when the master index is ready; otherwise defer."""
-    readiness = get_master_drawing_index_readiness(db, int(master_drawing_id))
-    if not readiness.is_ready_for_matching:
-        _defer_inspection_match(
-            db,
-            evidence_id=evidence_id,
-            project_id=project_id,
-            inspection_id=inspection_id,
-            master_drawing_id=master_drawing_id,
-            page=page,
-            inspection_run_id=inspection_run_id,
-        )
-        defer_extra: dict[str, object] = {
-            "evidence_id": evidence_id,
-            "master_drawing_id": master_drawing_id,
-            "index_status": readiness.index_status,
-            "region_count": readiness.region_count,
-        }
-        inv = readiness.sheet_line_inventory
-        if inv is not None:
-            defer_extra["sheet_line_inventory"] = inv.to_dict()
-        logger.info(
-            "inspection_match_deferred_until_index_ready",
-            extra=defer_extra,
-        )
-        log_inspection_upload_match_summary(
-            evidence_id=evidence_id,
-            project_id=project_id,
-            master_drawing_id=int(master_drawing_id),
-            inspection_run_id=inspection_run_id or 0,
-            master_index_ready=False,
-            master_index_status=readiness.upload_response_status,
-            match_deferred=True,
-            index_status=readiness.index_status,
-            region_count=readiness.region_count,
-        )
-        return None
-
-    job = maybe_enqueue_inspection_match_job(
+    """Inspections are no longer placed on master drawings."""
+    del (
         db,
-        project_id=project_id,
-        inspection_id=inspection_id,
-        master_drawing_id=master_drawing_id,
-        page=page,
-        user_id=user_id,
-        inspection_run_id=inspection_run_id,
+        evidence_id,
+        project_id,
+        inspection_id,
+        master_drawing_id,
+        page,
+        user_id,
+        inspection_run_id,
     )
-    if job is not None and inspection_run_id is not None:
-        log_inspection_upload_match_summary(
-            evidence_id=evidence_id,
-            project_id=project_id,
-            master_drawing_id=int(master_drawing_id),
-            inspection_run_id=inspection_run_id,
-            master_index_ready=True,
-            master_index_status=readiness.upload_response_status,
-            match_job_id=int(cast(int, job.id)),
-            match_deferred=False,
-            index_status=readiness.index_status,
-            region_count=readiness.region_count,
-        )
-    return job
+    return None
 
 
 def flush_deferred_inspection_matches_for_drawing(
     session: Session,
     drawing_id: int,
 ) -> int:
-    """Enqueue match jobs that were deferred while this master drawing indexed."""
-    runs = (
-        session.query(InspectionRun)
-        .filter(InspectionRun.master_drawing_id == drawing_id)
-        .order_by(InspectionRun.id.asc())
-        .all()
-    )
-    enqueued = 0
-    for run in runs:
-        evidence_id = getattr(run, "evidence_id", None)
-        if evidence_id is None:
-            continue
-
-        evidence = session.query(EvidenceRecord).filter(EvidenceRecord.id == evidence_id).first()
-        if evidence is None:
-            continue
-
-        meta_raw = getattr(evidence, "meta", None)
-        if not isinstance(meta_raw, dict):
-            continue
-
-        deferred = meta_raw.get(DEFERRED_MATCH_META_KEY)
-        if not isinstance(deferred, dict):
-            continue
-
-        project_id = _parse_optional_int(deferred.get("project_id"))
-        if project_id is None:
-            project_id = _parse_optional_int(getattr(run, "project_id", None))
-        if project_id is None:
-            continue
-
-        page = _parse_optional_int(deferred.get("page")) or 1
-        inspection_run_id = _parse_optional_int(deferred.get("inspection_run_id"))
-        if inspection_run_id is None:
-            inspection_run_id = cast(int, run.id)
-
-        job = maybe_enqueue_inspection_match_job(
-            session,
-            project_id=project_id,
-            inspection_id=str(evidence_id),
-            master_drawing_id=drawing_id,
-            page=page,
-            inspection_run_id=inspection_run_id,
-        )
-        if job is None:
-            continue
-
-        meta = dict(meta_raw)
-        meta.pop(DEFERRED_MATCH_META_KEY, None)
-        evidence.meta = meta  # type: ignore[assignment]
-        enqueued += 1
-
-    if enqueued:
-        session.commit()
-    return enqueued
+    """Inspections are no longer placed on master drawings."""
+    del session, drawing_id
+    return 0
 
 
 def flush_inspection_matches_for_linked_auxiliary_drawing(
     session: Session,
     auxiliary_drawing_id: int,
 ) -> int:
-    """Re-enqueue inspection matches after an auxiliary install sheet finishes indexing."""
-    drawing = session.get(Drawing, auxiliary_drawing_id)
-    if drawing is None or cast(str, drawing.index_status) != "ready":
-        return 0
-
-    project_id = cast(int, drawing.project_id)
-    project = session.get(Project, project_id)
-    master_drawing_id = getattr(project, "master_drawing_id", None) if project else None
-    if master_drawing_id is not None and int(master_drawing_id) == auxiliary_drawing_id:
-        return 0
-
-    links = (
-        session.query(EvidenceDrawingLink)
-        .filter(EvidenceDrawingLink.drawing_id == auxiliary_drawing_id)
-        .all()
-    )
-    if not links:
-        return 0
-
-    enqueued = 0
-    seen_runs: set[int] = set()
-
-    for link in links:
-        evidence_id = cast(int, link.evidence_id)
-        runs = (
-            session.query(InspectionRun)
-            .filter(
-                InspectionRun.project_id == project_id,
-                InspectionRun.evidence_id == evidence_id,
-            )
-            .order_by(InspectionRun.id.desc())
-            .all()
-        )
-        for run in runs:
-            run_id = cast(int, run.id)
-            if run_id in seen_runs:
-                continue
-            seen_runs.add(run_id)
-
-            master_id = cast(int, run.master_drawing_id)
-            readiness = get_master_drawing_index_readiness(session, master_id)
-            if not readiness.is_ready_for_matching:
-                continue
-
-            job = maybe_enqueue_inspection_match_job(
-                session,
-                project_id=project_id,
-                inspection_id=str(evidence_id),
-                master_drawing_id=master_id,
-                page=1,
-                inspection_run_id=run_id,
-            )
-            if job is not None:
-                enqueued += 1
-
-    if enqueued:
-        session.commit()
-    return enqueued
-
+    """Inspections are no longer placed on master drawings."""
+    del session, auxiliary_drawing_id
+    return 0
 
 def _pending_match_run_ids(session: Session, project_id: int, drawing_id: int) -> set[int]:
     jobs = (
@@ -487,55 +307,9 @@ def _pending_match_run_ids(session: Session, project_id: int, drawing_id: int) -
 
 
 def enqueue_rematch_after_master_reindex(session: Session, drawing_id: int) -> int:
-    """Re-place inspection overlays after the master sheet index changes.
-
-    Geometry from the previous index is hidden until these match jobs finish
-    and stamp the overlay with the new ``indexed_at``.
-    """
-    drawing = session.get(Drawing, drawing_id)
-    if drawing is None or cast(str, drawing.index_status) != "ready":
-        return 0
-
-    project_id = cast(int, drawing.project_id)
-    overlays = (
-        session.query(DrawingOverlay)
-        .filter(DrawingOverlay.master_drawing_id == drawing_id)
-        .all()
-    )
-    run_ids = {cast(int, overlay.inspection_run_id) for overlay in overlays}
-    if not run_ids:
-        return 0
-
-    pending = _pending_match_run_ids(session, project_id, drawing_id)
-    enqueued = 0
-    for run_id in sorted(run_ids):
-        if run_id in pending:
-            continue
-        run = session.get(InspectionRun, run_id)
-        if run is None:
-            continue
-        evidence_id = getattr(run, "evidence_id", None)
-        if evidence_id is None:
-            continue
-        try:
-            enqueue_inspection_match_job(
-                session,
-                project_id=project_id,
-                inspection_id=str(evidence_id),
-                drawing_id=drawing_id,
-                page=1,
-                inspection_run_id=run_id,
-                match_only=True,
-            )
-        except Exception:
-            logger.exception(
-                "inspection_rematch_after_reindex_failed",
-                extra={"drawing_id": drawing_id, "inspection_run_id": run_id},
-            )
-            continue
-        enqueued += 1
-    return enqueued
-
+    """Inspections are no longer placed on master drawings."""
+    del session, drawing_id
+    return 0
 
 def _bbox_from_agent_result(
     result: AgentMatchResult,
@@ -803,23 +577,13 @@ def _run_inspection_match_job_body(
         )
 
     if evidence_id is None or master_drawing_id is None:
-        overlay_id = _persist(status="needs_review", bbox=None, page=page)
-        log_inspection_match_persisted(
-            evidence_id=evidence_id or 0,
-            master_drawing_id=master_drawing_id or 0,
-            match_status="needs_review",
-            overlay_id=overlay_id,
-            bbox=None,
-            page=page,
-            inspection_run_id=run_id_hint,
-        )
-        status: MatchStatus = "needs_review"
+        del page
         _finalize_inspection_run_after_match(
             session,
             inspection_run_id=run_id_hint,
-            match_status=status,
+            match_status="no_match",
         )
-        return status
+        return "no_match"
 
     if index_only:
         from ai.agents.evidence_dossier import index_evidence_attachments
@@ -845,25 +609,6 @@ def _run_inspection_match_job_body(
                 error_message=index_error,
             )
             return "no_match"
-        if chain_match:
-            from services.inspection_run_progress import get_inspection_progress
-
-            progress = get_inspection_progress()
-            if progress is not None:
-                progress.mode = "match"  # type: ignore[misc]
-                progress.set_phase("matching")
-            return _run_inspection_match_job_body(
-                session,
-                inspection_id=inspection_id,
-                drawing_id=drawing_id,
-                page=page,
-                run_id_hint=run_id_hint,
-                project_id=project_id,
-                job_id=job_id,
-                evidence_id=evidence_id,
-                master_drawing_id=master_drawing_id,
-                match_only=True,
-            )
         _finalize_inspection_run_after_index(
             session,
             inspection_run_id=run_id_hint,
@@ -871,70 +616,13 @@ def _run_inspection_match_job_body(
         )
         return "no_match"
 
-    log_inspection_match_started(
-        evidence_id=evidence_id,
-        master_drawing_id=master_drawing_id,
-        page=page,
-        inspection_run_id=run_id_hint,
-        project_id=project_id,
-        job_id=job_id,
-    )
-
-    agent = InspectionLocationAgent()
-    result = agent.run(
-        session,
-        evidence_id=evidence_id,
-        master_drawing_id=master_drawing_id,
-        page=page,
-        inspection_run_id=run_id_hint,
-        force_investigate=force_investigate and not match_only,
-        investigate=not match_only,
-    )
-    status = result.status
-
-    evidence = session.get(EvidenceRecord, evidence_id)
-    investigation_meta: dict[str, Any] | None = None
-    if evidence is not None:
-        meta_raw = cast(dict[str, Any] | None, evidence.meta)
-        if isinstance(meta_raw, dict):
-            investigation_meta = meta_raw
-    log_inspection_investigation_complete(
-        evidence_id=evidence_id,
-        master_drawing_id=master_drawing_id,
-        investigation_meta=investigation_meta,
-        inspection_run_id=run_id_hint,
-    )
-
-    log_inspection_match_result(
-        evidence_id=evidence_id,
-        master_drawing_id=master_drawing_id,
-        result=_agent_result_for_logging(result),
-        match_status=status,
-        inspection_run_id=run_id_hint,
-    )
-
-    overlay_id = _latest_overlay_id(
-        session,
-        inspection_id=inspection_id,
-        inspection_run_id=run_id_hint,
-    )
-    log_bbox = _bbox_from_agent_result(result)
-    log_inspection_match_persisted(
-        evidence_id=evidence_id,
-        master_drawing_id=master_drawing_id,
-        match_status=status,
-        overlay_id=overlay_id,
-        bbox=log_bbox if status in ("matched", "needs_review") else None,
-        page=result.page,
-        inspection_run_id=run_id_hint,
-        region_id=result.region_id,
-    )
+    del force_investigate, match_only, chain_match, project_id, job_id, page, drawing_id, inspection_id
     _finalize_inspection_run_after_match(
         session,
         inspection_run_id=run_id_hint,
-        match_status=status,
+        match_status="no_match",
     )
-    return status
+    return "no_match"
 
 
 async def process_inspection_match_job(payload: dict[str, Any]) -> MatchStatus:

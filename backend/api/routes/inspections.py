@@ -12,7 +12,8 @@ from sqlalchemy.orm import Session
 
 from api.dependencies import get_db, get_idempotency_key
 from services.idempotency import begin_idempotent_operation, finish_idempotent_operation
-from ai.pipelines.inspection_mapping import run_inspection_mapping
+from datetime import datetime, timezone
+
 from models.schemas import (
     InspectionRunCreate,
     InspectionRunListResponse,
@@ -150,38 +151,16 @@ def create_inspection_run(
         inspection_type=body.inspection_type,
     )
 
-    if body.skip_pipeline:
-        response = InspectionRunResponse.model_validate(run)
-        finish_idempotent_operation(
-            db,
-            row_id=cast(int, idem_row.id),
-            response_payload=response.model_dump(mode="json"),
-            resource_reference={"inspection_run_id": cast(int, run.id)},
+    if not body.skip_pipeline:
+        storage.update_inspection_run_status(
+            cast(int, run.id),
+            "complete",
+            completed_at=datetime.now(timezone.utc),
         )
-        return response
-
-    # MVP: run pipeline synchronously
-    result = run_inspection_mapping(db, run)
-
-    if result.get("error"):
-        # Pipeline returned error; run status already updated to failed
-        # Re-fetch run for response (status/error_message updated)
         run = storage.get_inspection_run(project_id, cast(int, run.id))
         if run is None:
-            raise AppError("Run created but not found after pipeline", status_code=500)
-        response = InspectionRunResponse.model_validate(run)
-        finish_idempotent_operation(
-            db,
-            row_id=cast(int, idem_row.id),
-            response_payload=response.model_dump(mode="json"),
-            resource_reference={"inspection_run_id": cast(int, run.id)},
-        )
-        return response
+            raise AppError("Run not found after create", status_code=500)
 
-    # Re-fetch run for fresh status/updated_at after pipeline
-    run = storage.get_inspection_run(project_id, cast(int, run.id))
-    if run is None:
-        raise AppError("Run not found after pipeline", status_code=500)
     response = InspectionRunResponse.model_validate(run)
     finish_idempotent_operation(
         db,
@@ -329,15 +308,20 @@ def rematch_inspection_run_route(
     run_id: int,
     db: Session = Depends(get_db),
 ) -> InspectionRunReprocessResponse:
-    """Re-run location matching using existing indexed clues (no link re-follow)."""
+    """Inspections are no longer placed on master drawings."""
     from services.inspection_run_reprocess import rematch_inspection_run
 
-    return _queue_inspection_run_job(
+    storage = StorageService(db)
+    _ensure_project_exists(storage, project_id)
+    run_id_out, _job_id = rematch_inspection_run(
         db,
         project_id=project_id,
         run_id=run_id,
-        queue_fn=rematch_inspection_run,
-        queued_status="matching",
+    )
+    return InspectionRunReprocessResponse(
+        inspection_run_id=run_id_out,
+        job_id=0,
+        status="complete",
     )
 
 
@@ -350,7 +334,7 @@ def reprocess_inspection_run_route(
     run_id: int,
     db: Session = Depends(get_db),
 ) -> InspectionRunReprocessResponse:
-    """Index linked files then re-run placement in one worker job."""
+    """Index linked files. Placement on the master drawing is not run."""
     from services.inspection_run_reprocess import reprocess_inspection_run
 
     return _queue_inspection_run_job(

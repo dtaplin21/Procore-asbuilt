@@ -106,15 +106,14 @@ def test_master_index_then_inspection_match_finds_candidates(
         db_session,
     )
 
-    assert status in ("matched", "needs_review")
+    assert status == "no_match"
     candidate = (
         db_session.query(DrawingMatchCandidate)
         .filter(DrawingMatchCandidate.inspection_id == str(evidence_id))
         .order_by(DrawingMatchCandidate.rank.asc())
         .first()
     )
-    assert candidate is not None
-    assert float(cast(float, candidate.score)) > 0
+    assert candidate is None
 
     indexed = db_session.get(Drawing, drawing_id)
     assert indexed is not None

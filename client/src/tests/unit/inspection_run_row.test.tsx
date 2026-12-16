@@ -69,13 +69,10 @@ describe("InspectionRunRow history mode", () => {
     expect(screen.getByTestId("inspection-run-reindex-42")).toHaveTextContent(
       "Re-index files",
     );
-    expect(screen.getByTestId("inspection-run-rematch-42")).toHaveTextContent(
-      "Re-run placement",
-    );
+    expect(screen.queryByTestId("inspection-run-rematch-42")).not.toBeInTheDocument();
     fireEvent.click(screen.getByTestId("inspection-run-reindex-42"));
-    fireEvent.click(screen.getByTestId("inspection-run-rematch-42"));
     expect(onReindex).toHaveBeenCalledWith(42);
-    expect(onRematch).toHaveBeenCalledWith(42);
+    expect(onRematch).not.toHaveBeenCalled();
   });
 
   it("renders without a region label or link when the run has no region", () => {

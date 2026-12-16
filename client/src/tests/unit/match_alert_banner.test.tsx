@@ -33,24 +33,18 @@ describe("MatchAlertBanner", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it("shows index_pending message", () => {
+  it("does not warn that a location is still being matched", () => {
     useInspectionMatchStatusMock.mockReturnValue({
       inspection_id: "357",
       match_status: "index_pending",
       bbox: null,
     });
 
-    render(
+    const { container } = render(
       <MatchAlertBanner evidenceId="357" drawingId="661" runId="435" />,
     );
 
-    expect(useInspectionMatchStatusMock).toHaveBeenCalledWith("357", {
-      drawingId: "661",
-      runId: "435",
-    });
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "Master drawing is still being indexed",
-    );
+    expect(container).toBeEmptyDOMElement();
   });
 
   it("shows run failure message when provided", () => {
@@ -84,33 +78,24 @@ describe("MatchAlertBanner", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it("shows the insufficient reason", () => {
+  it("does not warn when placement would have been insufficient or missing", () => {
     useInspectionMatchStatusMock.mockReturnValue({
       inspection_id: "357",
       match_status: "insufficient",
       bbox: null,
-      reason:
-        "insufficient: Anchor box is in the legend area. Coordinate anchor rejected because the sheet has no registered N/E.",
+      reason: "Anchor box is in the legend area.",
     });
 
-    render(<MatchAlertBanner evidenceId="357" />);
+    const { container, rerender } = render(<MatchAlertBanner evidenceId="357" />);
+    expect(container).toBeEmptyDOMElement();
 
-    expect(screen.getByRole("alert")).toHaveTextContent("legend area");
-    expect(screen.getByRole("alert")).toHaveTextContent("registered N/E");
-  });
-
-  it("shows no_match message", () => {
     useInspectionMatchStatusMock.mockReturnValue({
       inspection_id: "357",
       match_status: "no_match",
       bbox: null,
     });
-
-    render(<MatchAlertBanner evidenceId="357" />);
-
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "No likely location was found on the master drawing for this inspection.",
-    );
+    rerender(<MatchAlertBanner evidenceId="357" />);
+    expect(container).toBeEmptyDOMElement();
   });
 
 });
