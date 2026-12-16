@@ -243,6 +243,6 @@ def test_run_drawing_index_job_calls_viewport_seed(
     from services.drawing_index_jobs import run_drawing_index_job
 
     drawing_id = cast(int, seeded_ready_pdf_drawing.id)
-    with patch("services.drawing_index_jobs.maybe_seed_viewports_after_index") as mock_seed:
+    with patch("services.drawing_index_run.maybe_seed_viewports_after_index") as mock_seed:
         run_drawing_index_job(drawing_id, db_session)
         mock_seed.assert_called_once_with(db_session, drawing_id)
