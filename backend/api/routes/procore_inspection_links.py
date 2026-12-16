@@ -19,7 +19,7 @@ from ai.agents.procore_inspection_agent import (
 )
 from ai.rag.procore_asbuilt_rag import retrieve_rag_context
 from config import settings
-from database import SessionLocal
+from database import get_db
 from models.drawing_markup import DrawingMarkup
 from models.inspection_discrepancy import InspectionDiscrepancy
 from models.models import Company, Drawing, ProcoreConnection, Project
@@ -30,14 +30,6 @@ from models.procore_inspection_link import (
 from models.rag_document import RagDocument
 
 router = APIRouter(tags=["procore-inspection-links"])
-
-
-def get_db():
-    db = SessionLocal()
-    try:
-        yield db
-    finally:
-        db.close()
 
 
 class InspectionProcoreLinkOut(BaseModel):

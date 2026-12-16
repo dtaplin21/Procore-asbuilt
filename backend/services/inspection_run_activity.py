@@ -11,6 +11,7 @@ from models.inspection_run import InspectionRun
 from models.models import JobQueue
 from services.inspection_matching_jobs import JOB_TYPE_INSPECTION_MATCH
 from errors import stored_failure
+from services.job_lease import processing_lease_expired
 from services.storage import StorageService
 
 RunActivity = str  # indexing | matching | investigating | stuck
@@ -31,18 +32,25 @@ def _run_id_from_job_input(input_data: dict[str, Any] | None) -> int | None:
 
 
 def find_active_job_for_run(session: Session, inspection_run_id: int) -> JobQueue | None:
-    """Latest pending/processing inspection_match job for this run, if any."""
+    """Latest live inspection_match job for this run.
+
+    The run id is matched in the database, not by scanning a fixed window of rows.
+    A processing job past its lease is not live, so a dead worker cannot hide the run.
+    """
+    run_key = str(int(inspection_run_id))
     candidates = (
         session.query(JobQueue)
         .filter(
             JobQueue.job_type == JOB_TYPE_INSPECTION_MATCH,
             JobQueue.status.in_(("pending", "processing")),
+            JobQueue.input_data["inspection_run_id"].as_string() == run_key,
         )
         .order_by(JobQueue.id.desc())
-        .limit(100)
         .all()
     )
     for job in candidates:
+        if str(job.status) == "processing" and processing_lease_expired(job.started_at):
+            continue
         if _run_id_from_job_input(cast(dict[str, Any] | None, job.input_data)) == inspection_run_id:
             return job
     return None

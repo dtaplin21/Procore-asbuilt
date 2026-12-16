@@ -12,6 +12,30 @@ from models.models import IdempotencyKey
 DEFAULT_TTL_MINUTES = 60
 
 
+def _as_utc(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value
+
+
+def lock_has_expired(status: str | None, locked_until: datetime | None, now: datetime | None = None) -> bool:
+    """An in-progress key can be retried once its lease is over.
+
+    A missing lease is treated as expired so a crash cannot pin the key forever.
+    """
+    if status != "in_progress":
+        return False
+    current = _as_utc(now or datetime.now(timezone.utc))
+    locked = _as_utc(locked_until)
+    if current is None:
+        return False
+    if locked is None:
+        return True
+    return locked <= current
+
+
 def stable_request_hash(payload: dict[str, Any]) -> str:
     raw = json.dumps(payload, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
@@ -41,6 +65,13 @@ def begin_idempotent_operation(
     if existing is not None:
         if cast(str, existing.request_hash) != req_hash:
             raise BadRequest("Idempotency-Key was reused with a different request payload")
+        if lock_has_expired(cast(str | None, existing.status), cast(datetime | None, existing.locked_until), now):
+            existing.status = "in_progress"  # type: ignore[assignment]
+            existing.locked_until = lock_until  # type: ignore[assignment]
+            existing.response_payload = None  # type: ignore[assignment]
+            db.commit()
+            db.refresh(existing)
+            return existing, True
         return existing, False
 
     row = IdempotencyKey(

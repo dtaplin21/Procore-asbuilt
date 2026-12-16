@@ -116,6 +116,72 @@ async function setupObjectsMocks(page: Page) {
     route.fulfill({ json: [] }),
   );
 
+  await page.route(/\/api\/markups\/(\d+)\/pieces$/, async (route) => {
+    const req = route.request();
+    const match = req.url().match(/\/api\/markups\/(\d+)\/pieces$/);
+    const id = match ? Number(match[1]) : -1;
+    if (req.method() !== 'PUT') {
+      await route.continue();
+      return;
+    }
+    const body = req.postDataJSON() as { pieces?: [number, number][][] };
+    const pieces = body.pieces ?? [];
+    const row = markups.find((m) => m.id === id);
+    if (!row) {
+      await route.fulfill({ status: 404, json: { error: { code: 'NOT_FOUND', message: 'markup not found' } } });
+      return;
+    }
+    if (pieces.length === 0) {
+      const idx = markups.findIndex((m) => m.id === id);
+      if (idx >= 0) markups.splice(idx, 1);
+      deletedIds.push(id);
+      await route.fulfill({ json: [] });
+      return;
+    }
+    row.points = pieces[0];
+    patchedPayloads.push({ id, body: { pieces } });
+    const saved = [row];
+    for (const extra of pieces.slice(1)) {
+      const piece = {
+        ...row,
+        id: nextMarkupId++,
+        points: extra,
+      };
+      markups.push(piece);
+      saved.push(piece);
+    }
+    await route.fulfill({ json: saved });
+  });
+
+  await page.route(/\/api\/drawings\/10\/markups\/batch$/, async (route) => {
+    if (route.request().method() !== 'POST') {
+      await route.continue();
+      return;
+    }
+    const body = route.request().postDataJSON() as { markups?: Array<Record<string, unknown>> };
+    const created: StoredMarkup[] = [];
+    for (const item of body.markups ?? []) {
+      createdPayloads.push(item);
+      const row: StoredMarkup = {
+        id: nextMarkupId++,
+        drawingId: 10,
+        page: Number(item.page ?? 1),
+        kind: String(item.kind ?? 'polyline'),
+        points: item.points as [number, number][],
+        label: (item.label as string | null) ?? null,
+        inspectionType: (item.inspection_type as string | null) ?? null,
+        status: (item.status as string | null) ?? null,
+        color: (item.color as string | null) ?? null,
+        createdBy: 'inspector',
+        createdAt: '2026-12-10T00:00:00Z',
+        updatedAt: '2026-12-10T00:00:00Z',
+      };
+      markups.push(row);
+      created.push(row);
+    }
+    await route.fulfill({ status: 201, json: created });
+  });
+
   await page.route(/\/api\/drawings\/10\/markups(\?.*)?$/, async (route) => {
     const req = route.request();
     if (req.method() === 'GET') {

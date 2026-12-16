@@ -88,18 +88,64 @@ def validate(
     }
 
 
+MAX_BATCH = 100
+
+
 def create_markup(
     db: Session, *, drawing_id: int, page: int, created_by: str, kind: str, points: Any,
     label: str | None = None, inspection_type: str | None = None, status: str | None = None, color: str | None = None,
+    commit: bool = True,
 ) -> DrawingMarkup:
     if page < 1:
         raise MarkupError("page starts at 1")
     fields = validate(kind=kind, points=points, label=label, inspection_type=inspection_type, status=status, color=color)
     row = DrawingMarkup(drawing_id=drawing_id, page=page, created_by=(created_by or "unknown")[:120], **fields)
     db.add(row)
-    db.commit()
-    db.refresh(row)
+    if commit:
+        db.commit()
+        db.refresh(row)
+    else:
+        db.flush()
     return row
+
+
+def create_markups(
+    db: Session,
+    *,
+    drawing_id: int,
+    created_by: str,
+    items: list[dict[str, Any]],
+) -> list[DrawingMarkup]:
+    """Insert every markup in one transaction. A failure rolls the whole save back."""
+    if not items:
+        raise MarkupError("at least one markup is required")
+    if len(items) > MAX_BATCH:
+        raise MarkupError(f"at most {MAX_BATCH} markups per save")
+    rows: list[DrawingMarkup] = []
+    try:
+        for item in items:
+            rows.append(
+                create_markup(
+                    db,
+                    drawing_id=drawing_id,
+                    page=int(item.get("page") or 1),
+                    created_by=created_by,
+                    kind=str(item.get("kind") or ""),
+                    points=item.get("points"),
+                    label=item.get("label"),
+                    inspection_type=item.get("inspection_type"),
+                    status=item.get("status"),
+                    color=item.get("color"),
+                    commit=False,
+                )
+            )
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    for row in rows:
+        db.refresh(row)
+    return rows
 
 
 def get_markup(db: Session, markup_id: int) -> DrawingMarkup | None:
@@ -120,7 +166,7 @@ def list_markups(
     return query.order_by(DrawingMarkup.id).all()
 
 
-def update_markup(db: Session, row: DrawingMarkup, changes: dict[str, Any]) -> DrawingMarkup:
+def _apply_markup_changes(row: DrawingMarkup, changes: dict[str, Any]) -> None:
     allowed = {"points", "label", "inspection_type", "status", "color"}
     unknown = set(changes) - allowed
     if unknown:
@@ -136,6 +182,10 @@ def update_markup(db: Session, row: DrawingMarkup, changes: dict[str, Any]) -> D
     fields = validate(**merged)
     for key, value in fields.items():
         setattr(row, key, value)
+
+
+def update_markup(db: Session, row: DrawingMarkup, changes: dict[str, Any]) -> DrawingMarkup:
+    _apply_markup_changes(row, changes)
     db.commit()
     db.refresh(row)
     return row
@@ -144,6 +194,47 @@ def update_markup(db: Session, row: DrawingMarkup, changes: dict[str, Any]) -> D
 def delete_markup(db: Session, row: DrawingMarkup) -> None:
     row.deleted_at = datetime.now(timezone.utc)
     db.commit()
+
+
+def replace_markup_with_pieces(
+    db: Session, row: DrawingMarkup, pieces: list[Any]
+) -> list[DrawingMarkup]:
+    """Replace one highlight with its remaining pieces in a single commit.
+
+    A failed erase no longer keeps a shortened line while the other piece is missing.
+    """
+    if len(pieces) > MAX_BATCH:
+        raise MarkupError(f"at most {MAX_BATCH} pieces")
+    if not pieces:
+        row.deleted_at = datetime.now(timezone.utc)
+        db.commit()
+        return []
+    try:
+        _apply_markup_changes(row, {"points": pieces[0]})
+        created: list[DrawingMarkup] = [row]
+        for extra in pieces[1:]:
+            created.append(
+                create_markup(
+                    db,
+                    drawing_id=int(row.drawing_id),
+                    page=int(row.page),
+                    created_by=str(row.created_by or "unknown"),
+                    kind=str(row.kind),
+                    points=extra,
+                    label=row.label,
+                    inspection_type=row.inspection_type,
+                    status=row.status,
+                    color=row.color,
+                    commit=False,
+                )
+            )
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    for item in created:
+        db.refresh(item)
+    return created
 
 
 def summary(db: Session, drawing_id: int, page: int | None = None) -> list[dict[str, Any]]:

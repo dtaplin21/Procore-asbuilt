@@ -3,7 +3,7 @@ Procore OAuth 2.0 Handler
 Manages OAuth flow, token exchange/refresh, and DB persistence via procore_connections
 """
 import httpx
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from sqlalchemy.orm import Session
 from config import procore_api_base_url, procore_authorization_url, procore_token_url, settings
 from typing import Dict, Any, Optional, cast
@@ -14,6 +14,7 @@ from errors import (
     ProcoreNotConnected,
     ProcoreOAuthError,
     ProcoreRateLimited,
+    ProcoreTokenRefreshConflict,
 )
 from services.procore_client import raise_for_procore_status
 
@@ -97,15 +98,62 @@ class ProcoreOAuth:
             "scope": token_data.get("scope"),
         }
     
+    def _lock_active_connection(self, procore_user_id: str):
+        """One refresh at a time for this user. Others wait, then reuse the new token."""
+        from models.models import ProcoreConnection
+
+        return (
+            self.db.query(ProcoreConnection)
+            .filter(
+                ProcoreConnection.procore_user_id == str(procore_user_id),
+                ProcoreConnection.is_active.is_(True),
+                ProcoreConnection.revoked_at.is_(None),
+            )
+            .order_by(ProcoreConnection.updated_at.desc())
+            .with_for_update()
+            .first()
+        )
+
+    @staticmethod
+    def _token_still_valid(expires_at: datetime | None) -> bool:
+        if expires_at is None:
+            return False
+        expires = expires_at if expires_at.tzinfo is not None else expires_at.replace(tzinfo=timezone.utc)
+        return expires > datetime.now(timezone.utc) + timedelta(seconds=60)
+
+    @staticmethod
+    def _connection_payload(conn) -> Dict[str, Any]:
+        expires_at = conn.token_expires_at
+        if expires_at is not None and expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=timezone.utc)
+        return {
+            "access_token": conn.access_token,
+            "refresh_token": conn.refresh_token,
+            "expires_at": expires_at,
+            "token_type": conn.token_type or "Bearer",
+            "scope": conn.scope,
+        }
+
     async def refresh_token(self, procore_user_id: str) -> Dict[str, Any]:
         """
         Refresh the ACTIVE connection for this procore_user_id and persist updates to DB.
+
+        The connection row is locked for the refresh. A second caller waits, then
+        returns the token the first caller stored instead of rotating it again.
         """
-        conn = get_active_connection(self.db, procore_user_id)
+        conn = self._lock_active_connection(procore_user_id)
         if not conn:
             raise ProcoreNotConnected(details={"user_id": procore_user_id})
 
+        if self._token_still_valid(conn.token_expires_at):
+            payload = self._connection_payload(conn)
+            self.db.rollback()
+            return payload
+
         current_refresh = conn.refresh_token
+        company_id = cast(int, conn.company_id)
+        current_token_type = conn.token_type or "Bearer"
+        current_scope = conn.scope
 
         try:
             async with httpx.AsyncClient(timeout=30.0) as client:
@@ -123,6 +171,14 @@ class ProcoreOAuth:
                 if response.status_code >= 400:
                     status = response.status_code
                     details = {"upstream": "procore_oauth", "upstream_status": status}
+                    self.db.rollback()
+                    latest = get_active_connection(self.db, procore_user_id)
+                    if latest is not None and self._token_still_valid(latest.token_expires_at):
+                        return self._connection_payload(latest)
+                    if status in (400, 401) and (
+                        latest is None or latest.refresh_token != current_refresh
+                    ):
+                        raise ProcoreTokenRefreshConflict(details=details)
                     if status == 401:
                         raise ProcoreAuthExpired(details=details)
                     if status == 429:
@@ -137,22 +193,22 @@ class ProcoreOAuth:
                     raise ExternalServiceError(message="Procore token refresh failed", details=details)
                 token_data = response.json()
         except httpx.RequestError as e:
+            self.db.rollback()
             raise ExternalServiceError(message="Failed to reach Procore OAuth", details={"upstream": "procore_oauth"}) from e
-        
+
         expires_in = token_data.get("expires_in", 3600)
-        expires_at = datetime.utcnow() + timedelta(seconds=expires_in)
+        expires_at = datetime.now(timezone.utc) + timedelta(seconds=expires_in)
         new_payload = {
             "access_token": token_data["access_token"],
             "refresh_token": token_data.get("refresh_token", current_refresh),
             "expires_at": expires_at,
-            "token_type": token_data.get("token_type", conn.token_type or "Bearer"),
-            "scope": token_data.get("scope", conn.scope),
+            "token_type": token_data.get("token_type", current_token_type),
+            "scope": token_data.get("scope", current_scope),
         }
 
-        # Persist refresh results into the SAME (company_id, procore_user_id) row
         upsert_connection(
             db=self.db,
-            company_id=cast(int, conn.company_id),
+            company_id=company_id,
             procore_user_id=str(procore_user_id),
             access_token=new_payload["access_token"],
             refresh_token=new_payload["refresh_token"],

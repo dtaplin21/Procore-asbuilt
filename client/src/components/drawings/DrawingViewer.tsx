@@ -135,7 +135,7 @@ export default function DrawingViewer({
   const [hoveredRegion, setHoveredRegion] = useState<RenderableRegion | null>(null);
   const [cursorPosition, setCursorPosition] = useState<{ x: number; y: number } | null>(null);
   const page = drawing != null && drawing.activePage >= 1 ? drawing.activePage : 1;
-  const { markups, summary, error: markupError, create, update, remove } = useDrawingMarkups(
+  const { markups, summary, error: markupError, create, createMany, update, replacePieces, remove } = useDrawingMarkups(
     drawing?.id ?? null,
     page,
     { userName },
@@ -356,23 +356,9 @@ export default function DrawingViewer({
               throw new Error("Could not erase the saved highlight. Please try again.");
             }
           } else {
-            const updated = await update(markup.id, { points: res.remaining[0] });
-            if (updated === null) {
+            const replaced = await replacePieces(markup.id, res.remaining);
+            if (replaced === null) {
               throw new Error("Could not erase the saved highlight. Please try again.");
-            }
-            for (const extraPiece of res.remaining.slice(1)) {
-              const created = await create({
-                page: markup.page,
-                kind: "polyline",
-                points: extraPiece,
-                label: markup.label,
-                inspectionType: markup.inspectionType,
-                status: markup.status,
-                color: markup.color,
-              });
-              if (created === null) {
-                throw new Error("Could not erase the saved highlight. Please try again.");
-              }
             }
           }
         }
@@ -387,7 +373,7 @@ export default function DrawingViewer({
         });
       }
     },
-    [create, inspectedMarks, remove, update],
+    [inspectedMarks, remove, replacePieces],
   );
 
   const saveHighlights = useCallback(
@@ -400,40 +386,31 @@ export default function DrawingViewer({
         inspectionNumber: metadata.inspectionNumber,
         notes: metadata.notes,
       });
-      let saved = 0;
       try {
-        for (const stroke of draftStrokes) {
-          const made = await create({
+        const made = await createMany(
+          draftStrokes.map((stroke) => ({
             page,
-            kind: "polyline",
+            kind: "polyline" as const,
             points: stroke.points,
             label,
             status: metadata.result,
             color: stroke.color,
-          });
-          if (!made) break;
-          saved += 1;
+          })),
+        );
+        if (!made || made.length !== total) {
+          setSaveError("Could not save the highlight. Please check your connection and try again.");
+          return false;
         }
-        if (saved > 0) {
-          setDraftStrokes((current) => current.slice(saved));
-        }
-        if (saved === total) {
-          setHighlightArmed(false);
-          setErasingHighlight(false);
-          void inspectionLinksQuery.refetch();
-          void drawingDiscrepanciesQuery.refetch();
-          toast({
-            title: "Inspection saved",
-            description: `Inspection #${metadata.inspectionNumber} (${metadata.result}) saved on the master drawing.`,
-          });
-          return true;
-        }
-        const message =
-          saved > 0
-            ? `Saved ${saved} of ${total} highlights before an error occurred. Please retry the remaining highlights.`
-            : "Could not save the highlight. Please check your connection and try again.";
-        setSaveError(message);
-        return false;
+        setDraftStrokes([]);
+        setHighlightArmed(false);
+        setErasingHighlight(false);
+        void inspectionLinksQuery.refetch();
+        void drawingDiscrepanciesQuery.refetch();
+        toast({
+          title: "Inspection saved",
+          description: `Inspection #${metadata.inspectionNumber} (${metadata.result}) saved on the master drawing.`,
+        });
+        return true;
       } catch (err) {
         const message =
           getErrorMessage(
@@ -446,7 +423,7 @@ export default function DrawingViewer({
         setSavingHighlight(false);
       }
     },
-    [create, draftStrokes, page, savingHighlight],
+    [createMany, draftStrokes, drawingDiscrepanciesQuery, inspectionLinksQuery, page, savingHighlight],
   );
 
   const resolvedProjectId = projectIdProp ?? drawing?.projectId ?? null;

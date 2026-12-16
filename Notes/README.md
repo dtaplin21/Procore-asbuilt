@@ -34,7 +34,8 @@ Naming convention:
 | Doc | Role |
 |-----|------|
 | [`DATABASE_IMPLEMENTATION.md`](./DATABASE_IMPLEMENTATION.md) | Database setup and implementation notes |
-| [`ERROR_LOGGING_STRATEGY.md`](./ERROR_LOGGING_STRATEGY.md) | Logging and error-handling conventions |
+| [`ERROR_LOGGING_STRATEGY.md`](./ERROR_LOGGING_STRATEGY.md) | Logging notes (defers to technical-implementation/error-handling.md for the API contract) |
+| [`technical-implementation/error-handling.md`](./technical-implementation/error-handling.md) | **Canonical** error-handling design doc (envelope, registry, playbooks) |
 | [`IMPLEMENTATION_PHASES.md`](./IMPLEMENTATION_PHASES.md) | Phased roadmap / implementation order |
 | [`CHANGES_BEFORE_PRODUCTION.md`](./CHANGES_BEFORE_PRODUCTION.md) | Pre-production change list |
 | [`Production_checklist.md`](./Production_checklist.md) | Short production checklist |

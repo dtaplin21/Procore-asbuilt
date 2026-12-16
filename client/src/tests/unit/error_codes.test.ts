@@ -16,7 +16,8 @@ function parseBackendRegistry(source: string): Record<string, { status: number |
   const entries: Record<string, { status: number | null; source: string }> = {};
   const entry =
     /"([A-Z0-9_]+)":\s*\{\s*"status":\s*(None|\d+),\s*"source":\s*"(server|client)"\s*\}/g;
-  for (const match of block[1].matchAll(entry)) {
+  let match: RegExpExecArray | null;
+  while ((match = entry.exec(block[1])) !== null) {
     entries[match[1]] = {
       status: match[2] === "None" ? null : Number(match[2]),
       source: match[3],

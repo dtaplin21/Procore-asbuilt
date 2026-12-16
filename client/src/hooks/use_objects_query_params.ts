@@ -29,7 +29,7 @@ export interface ObjectsQueryParams {
 
 export interface UseObjectsQueryParamsResult extends ObjectsQueryParams {
   setProject: (projectId: string | null) => void;
-  setDrawing: (projectId: string, drawingId: string) => void;
+  setDrawing: (projectId: string, drawingId: string | null) => void;
   setRun: (runId: string | null) => void;
   setOverlay: (overlayId: string | null) => void;
   setRegion: (regionId: string | null) => void;
@@ -61,11 +61,15 @@ export function useObjectsQueryParams(): UseObjectsQueryParamsResult {
   );
 
   const setDrawing = useCallback(
-    (projectId: string, drawingId: string) => {
+    (projectId: string, drawingId: string | null) => {
       setSearchParams((prev) => {
         const next = new URLSearchParams(prev);
         next.set("projectId", projectId);
-        next.set("drawingId", drawingId);
+        if (drawingId) {
+          next.set("drawingId", drawingId);
+        } else {
+          next.delete("drawingId");
+        }
         // Changing the drawing invalidates any run/overlay/region
         // selection from the PREVIOUS drawing — clear all rather than
         // carry over an id that belongs to a different sheet.

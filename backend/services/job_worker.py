@@ -10,9 +10,11 @@ from __future__ import annotations
 import asyncio
 import logging
 from datetime import datetime, timezone
+
+from services.job_lease import JOB_PROCESSING_LEASE, processing_lease_expired
 from typing import Any, cast
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from database import SessionLocal
@@ -86,6 +88,40 @@ async def handle_job(job: JobQueue) -> None:
     raise ValueError(f"Unknown job_type: {job_type}")
 
 
+def fail_expired_processing_jobs(db: Session) -> int:
+    """Fail claims whose worker disappeared. The row can no longer block a retry."""
+    cutoff = (datetime.now(timezone.utc) - JOB_PROCESSING_LEASE).replace(tzinfo=None)
+    rows = db.execute(
+        select(JobQueue).where(
+            JobQueue.status == "processing",
+            or_(JobQueue.started_at.is_(None), JobQueue.started_at <= cutoff),
+        )
+    ).scalars().all()
+    expired = [job for job in rows if processing_lease_expired(job.started_at)]
+    for job in expired:
+        job_id = cast(int, job.id)
+        job_type = cast(str, job.job_type)
+        previous_status = cast(str | None, job.status)
+        message = "Worker stopped before the job finished."
+        _mark_job_failed(db, job_id, code="JOB_TIMEOUT", message=message, details={"reason": "lease_expired"})
+        log_job_status_transition(
+            project_id=cast(int, job.project_id),
+            job_id=job_id,
+            status="failed",
+            previous_status=previous_status,
+        )
+        if job_type == JOB_TYPE_INSPECTION_MATCH:
+            input_data = cast(dict[str, Any] | None, job.input_data)
+            if input_data:
+                finalize_inspection_run_for_job_failure(
+                    input_data,
+                    code="JOB_TIMEOUT",
+                    message=message,
+                    details={"reason": "lease_expired"},
+                )
+    return len(expired)
+
+
 def _claim_pending_job(db: Session) -> JobQueue | None:
     """Atomically claim the oldest pending job. Returns None if none available."""
     result = db.execute(
@@ -144,6 +180,7 @@ async def process_one_job() -> bool:
     """Claim and process one pending job. Returns True if a job was processed."""
     db = SessionLocal()
     try:
+        fail_expired_processing_jobs(db)
         job = _claim_pending_job(db)
         if not job:
             return False

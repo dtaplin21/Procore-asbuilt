@@ -9,7 +9,7 @@ How to keep engineering and product notes accurate as the repo changes. The cano
 | New user-facing feature | One or more pillar docs under `feature-overview/`, `technical-implementation/`, `architectural-impact/`, `future-hooks/` (only where relevant); update that pillar’s `README.md` index. |
 | API or shared types | [`shared/schema.ts`](../shared/schema.ts); add or refresh a note in `technical-implementation/` if behavior is non-obvious. |
 | Database or migrations | [`DATABASE_IMPLEMENTATION.md`](./DATABASE_IMPLEMENTATION.md); Alembic/Drizzle notes if applicable. |
-| Logging or errors | [`ERROR_LOGGING_STRATEGY.md`](./ERROR_LOGGING_STRATEGY.md). |
+| Logging or errors | [`technical-implementation/error-handling.md`](./technical-implementation/error-handling.md) (canonical); [`architectural-impact/error-handling-decisions.md`](./architectural-impact/error-handling-decisions.md); [`ERROR_LOGGING_STRATEGY.md`](./ERROR_LOGGING_STRATEGY.md) for log-shape notes. |
 | Phases / roadmap | [`IMPLEMENTATION_PHASES.md`](./IMPLEMENTATION_PHASES.md). |
 | Pre-production checklist items | [`CHANGES_BEFORE_PRODUCTION.md`](./CHANGES_BEFORE_PRODUCTION.md), [`Production_checklist.md`](./Production_checklist.md). |
 | Test layout or commands | [`tests/README.md`](../tests/README.md); root [`package.json`](../package.json) scripts. |

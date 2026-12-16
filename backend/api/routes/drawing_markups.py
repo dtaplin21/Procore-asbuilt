@@ -10,19 +10,11 @@ from fastapi import APIRouter, Depends, Header, Query
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
-from database import SessionLocal
+from database import get_db
 from models.models import Drawing
 from services import drawing_markups as svc
 
 router = APIRouter(tags=["drawing-markups"])
-
-
-def get_db():
-    db = SessionLocal()
-    try:
-        yield db
-    finally:
-        db.close()
 
 
 def current_user_name(x_procore_user: str | None = Header(default=None)) -> str:
@@ -82,6 +74,14 @@ def list_markups(
     return svc.list_markups(db, drawing_id, page=page, inspection_type=inspection_type, status=status)
 
 
+class MarkupBatchIn(BaseModel):
+    markups: list[MarkupIn] = Field(min_length=1, max_length=svc.MAX_BATCH)
+
+
+class MarkupPiecesIn(BaseModel):
+    pieces: list[list[list[float]]] = Field(max_length=svc.MAX_BATCH)
+
+
 @router.post("/api/drawings/{drawing_id}/markups", response_model=MarkupOut, status_code=201)
 def create_markup(drawing_id: int, body: MarkupIn, db: Session = Depends(get_db), user: str = Depends(current_user_name)):
     _drawing_or_404(db, drawing_id)
@@ -89,6 +89,27 @@ def create_markup(drawing_id: int, body: MarkupIn, db: Session = Depends(get_db)
         db, drawing_id=drawing_id, page=body.page, created_by=user, kind=body.kind, points=body.points,
         label=body.label, inspection_type=body.inspection_type, status=body.status, color=body.color,
     )
+
+
+@router.post("/api/drawings/{drawing_id}/markups/batch", response_model=list[MarkupOut], status_code=201)
+def create_markups_batch(
+    drawing_id: int, body: MarkupBatchIn, db: Session = Depends(get_db), user: str = Depends(current_user_name)
+):
+    _drawing_or_404(db, drawing_id)
+    return svc.create_markups(
+        db,
+        drawing_id=drawing_id,
+        created_by=user,
+        items=[item.model_dump() for item in body.markups],
+    )
+
+
+@router.put("/api/markups/{markup_id}/pieces", response_model=list[MarkupOut])
+def replace_markup_pieces(markup_id: int, body: MarkupPiecesIn, db: Session = Depends(get_db)):
+    row = svc.get_markup(db, markup_id)
+    if row is None:
+        raise NotFound("markup not found")
+    return svc.replace_markup_with_pieces(db, row, body.pieces)
 
 
 @router.patch("/api/markups/{markup_id}", response_model=MarkupOut)

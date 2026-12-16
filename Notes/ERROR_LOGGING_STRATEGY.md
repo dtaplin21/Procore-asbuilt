@@ -1,6 +1,11 @@
 # Error handling + logging strategy (Boundaries, JSON logs, correlation IDs)
 
-This document captures the current backend error-handling and logging approach, including:
+> **Canonical contract & playbooks:** [`technical-implementation/error-handling.md`](./technical-implementation/error-handling.md)  
+> **Architecture / tradeoffs:** [`architectural-impact/error-handling-decisions.md`](./architectural-impact/error-handling-decisions.md)
+
+This document retains **logging-focused** notes (JSON log shape, correlation). Prefer the technical-implementation doc for the API envelope, error registry, client UX, jobs, AI degradation, and CI enforcement. Some code citations below may lag the current tree.
+
+Historical notes on:
 - **Where errors are caught** (the “boundary”)
 - **How errors are shaped for clients**
 - **How logs are emitted** (JSON, stdout)

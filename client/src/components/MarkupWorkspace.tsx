@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { VocabCategory, VOCABULARY } from "@shared/inspection_vocabulary";
 import { useDrawingMarkups } from "../hooks/useDrawingMarkups";
-import type { ApiOptions } from "../lib/markup_api";
+import type { ApiOptions } from "@/lib/api/markups";
 import type { MarkupKind, MarkupTool, Pt } from "../types/drawing_markup";
 import { ErrorState } from "@/components/error-state";
 import { InspectionTypeFilter } from "./InspectionTypeFilter";

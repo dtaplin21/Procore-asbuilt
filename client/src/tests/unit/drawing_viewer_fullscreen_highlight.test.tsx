@@ -10,14 +10,18 @@ import type { DrawingWorkspaceDrawing } from "@/types/drawing_workspace";
 const mockListMarkups = vi.fn();
 const mockMarkupSummary = vi.fn();
 const mockCreateMarkup = vi.fn();
+const mockCreateMarkups = vi.fn();
 const mockPatchMarkup = vi.fn();
+const mockReplaceMarkupPieces = vi.fn();
 const mockDeleteMarkup = vi.fn();
 
-vi.mock("@/lib/markup_api", () => ({
+vi.mock("@/lib/api/markups", () => ({
   listMarkups: (...args: unknown[]) => mockListMarkups(...args),
   markupSummary: (...args: unknown[]) => mockMarkupSummary(...args),
   createMarkup: (...args: unknown[]) => mockCreateMarkup(...args),
+  createMarkups: (...args: unknown[]) => mockCreateMarkups(...args),
   patchMarkup: (...args: unknown[]) => mockPatchMarkup(...args),
+  replaceMarkupPieces: (...args: unknown[]) => mockReplaceMarkupPieces(...args),
   deleteMarkup: (...args: unknown[]) => mockDeleteMarkup(...args),
 }));
 
@@ -35,7 +39,7 @@ const sampleDrawing: DrawingWorkspaceDrawing = {
   pageCount: 1,
   activePage: 1,
   fileUrl: "/api/projects/2/drawings/14/pages/1/image",
-  sourceFileUrl: null,
+  sourceFileUrl: "",
   widthPx: 1200,
   heightPx: 800,
 };
@@ -110,9 +114,9 @@ describe("DrawingViewer full-screen inspection highlighting flow", () => {
       updatedAt: "2026-12-10T00:00:00Z",
     };
 
-    mockCreateMarkup.mockImplementation(async () => {
+    mockCreateMarkups.mockImplementation(async () => {
       mockListMarkups.mockResolvedValue([savedRow]);
-      return savedRow;
+      return [savedRow];
     });
 
     renderViewer();
@@ -159,7 +163,7 @@ describe("DrawingViewer full-screen inspection highlighting flow", () => {
 
     // Submitting empty form is rejected
     fireEvent.click(within(modal).getByTestId("inspection-save-confirm-button"));
-    expect(mockCreateMarkup).not.toHaveBeenCalled();
+    expect(mockCreateMarkups).not.toHaveBeenCalled();
     expect(within(modal).getByTestId("inspection-number-error")).toBeInTheDocument();
 
     // Fill out required fields and save
@@ -173,11 +177,12 @@ describe("DrawingViewer full-screen inspection highlighting flow", () => {
     fireEvent.click(within(modal).getByTestId("inspection-save-confirm-button"));
 
     await waitFor(() => {
-      expect(mockCreateMarkup).toHaveBeenCalledTimes(1);
+      expect(mockCreateMarkups).toHaveBeenCalledTimes(1);
     });
-    const [, drawingIdArg, payloadArg] = mockCreateMarkup.mock.calls[0];
+    const [, drawingIdArg, payloadArg] = mockCreateMarkups.mock.calls[0];
     expect(drawingIdArg).toBe(14);
-    expect(payloadArg).toMatchObject({
+    expect(payloadArg).toHaveLength(1);
+    expect(payloadArg[0]).toMatchObject({
       page: 1,
       kind: "polyline",
       color: "#F97316",
@@ -211,7 +216,7 @@ describe("DrawingViewer full-screen inspection highlighting flow", () => {
   });
 
   it("shows an error inside the modal and preserves unsaved strokes if persistence fails", async () => {
-    mockCreateMarkup.mockRejectedValue(new Error("Server unreachable"));
+    mockCreateMarkups.mockRejectedValue(new Error("Server unreachable"));
 
     renderViewer();
 
@@ -257,7 +262,7 @@ describe("DrawingViewer full-screen inspection highlighting flow", () => {
       updatedAt: "2026-12-10T00:00:00Z",
     };
     mockListMarkups.mockResolvedValue([savedRow]);
-    mockPatchMarkup.mockRejectedValue(new Error("Patch failed"));
+    mockReplaceMarkupPieces.mockRejectedValue(new Error("Patch failed"));
     mockDeleteMarkup.mockRejectedValue(new Error("Delete failed"));
 
     renderViewer();
@@ -271,10 +276,10 @@ describe("DrawingViewer full-screen inspection highlighting flow", () => {
     drawOnLayer(layer, 100, 50, 105, 50);
 
     await waitFor(() => {
-      expect(mockPatchMarkup).toHaveBeenCalledWith(
+      expect(mockReplaceMarkupPieces).toHaveBeenCalledWith(
         expect.anything(),
         77,
-        expect.objectContaining({ points: expect.any(Array) }),
+        expect.any(Array),
       );
       expect(screen.getByRole("alert")).toHaveTextContent("Could not erase the saved highlight.");
     });

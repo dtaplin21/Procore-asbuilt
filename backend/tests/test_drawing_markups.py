@@ -14,7 +14,7 @@ from services import drawing_markups as svc
 
 
 @pytest.fixture()
-def client(monkeypatch):
+def client():
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     Session = sessionmaker(bind=engine)
     database.Base.metadata.create_all(
@@ -26,15 +26,23 @@ def client(monkeypatch):
             DrawingMarkup.__table__,
         ],
     )
-    monkeypatch.setattr(routes, "SessionLocal", Session)
+    def _override_db():
+        db = Session()
+        try:
+            yield db
+        finally:
+            db.close()
+
     s = Session()
     s.add(Company(id=1, name="Co", procore_company_id="co-markups"))
     s.add(Project(id=1, company_id=1, procore_project_id="1348", name="Markups"))
     s.add(Drawing(id=1722, project_id=1, source="upload", name="Master.pdf"))
     s.commit()
     s.close()
+    assert routes.get_db is database.get_db
     app = FastAPI()
     app.include_router(routes.router)
+    app.dependency_overrides[database.get_db] = _override_db
     register_error_handlers(app)
     return TestClient(app)
 

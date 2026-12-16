@@ -24,6 +24,9 @@ jobs:
       - name: Error-handling static checks
         run: bash scripts/check_error_handling.sh
 
+      - name: Typecheck
+        run: npm run check
+
       - name: Run Vitest unit tests
         run: npm run test:unit
 
