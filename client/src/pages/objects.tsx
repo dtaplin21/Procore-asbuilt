@@ -51,6 +51,7 @@ import { useObjectsQueryParams } from "@/hooks/use_objects_query_params";
 import { apiUrl } from "@/lib/api/base_url";
 import { useDrawingIndexStatus } from "@/hooks/use_drawing_index_status";
 import { drawingIndexStatusQueryKey, reindexDrawing } from "@/lib/api/drawing_index";
+import { projectDrawingsQueryKey } from "@/lib/api/drawings";
 import {
   formatDrawingIndexSummary,
   isDrawingIndexInProgress,
