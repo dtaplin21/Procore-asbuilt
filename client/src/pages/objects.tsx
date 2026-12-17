@@ -14,6 +14,7 @@ import {
   Loader2,
   RefreshCw,
   Trash2,
+  Upload,
 } from "lucide-react";
 import { Link } from "wouter";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -36,6 +37,7 @@ import {
 import DrawingComparisonWorkspace from "@/components/drawings/DrawingComparisonWorkspace";
 import { DrawingCatalogSelect } from "@/components/drawings/drawing_catalog_select";
 import { DeleteDrawingDialog } from "@/components/drawings/DeleteDrawingDialog";
+import { UploadDrawingModal } from "@/components/drawing-workspace/UploadDrawingModal";
 import InspectionRunsPanel from "@/components/drawing-workspace/inspection_runs_panel";
 import { RegionEditor } from "@/components/drawing-workspace/region_editor";
 import { ProcoreWritebackPanel } from "@/components/ProcoreWritebackPanel";
@@ -161,6 +163,7 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
   const queryClient = useQueryClient();
   const [reindexPending, setReindexPending] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [uploadDialogOpen, setUploadDialogOpen] = useState(false);
   const drawingIndexQuery = useDrawingIndexStatus(
     selectedProjectId,
     selectedMasterDrawingId,
@@ -443,12 +446,24 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
                     {canonicalLoading ? (
                       <p className="text-sm text-muted-foreground">Loading…</p>
                     ) : (
-                      <DrawingCatalogSelect
-                        projectId={selectedProjectId}
-                        selectedDrawingId={selectedMasterDrawingId}
-                        selectedName={masterDrawingName}
-                        onSelect={handleChooseDrawing}
-                      />
+                      <div className="flex flex-wrap items-center gap-2">
+                        <DrawingCatalogSelect
+                          projectId={selectedProjectId}
+                          selectedDrawingId={selectedMasterDrawingId}
+                          selectedName={masterDrawingName}
+                          onSelect={handleChooseDrawing}
+                        />
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          data-testid="objects-upload-drawing-button"
+                          onClick={() => setUploadDialogOpen(true)}
+                        >
+                          <Upload className="mr-1.5 h-3.5 w-3.5" />
+                          Upload drawing
+                        </Button>
+                      </div>
                     )}
                   </div>
                   {selectedMasterDrawingId != null && indexInProgress ? (
@@ -893,6 +908,26 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
           </div>
         </CardContent>
       </Card>
+
+      {selectedProjectId != null ? (
+        <UploadDrawingModal
+          open={uploadDialogOpen}
+          onOpenChange={setUploadDialogOpen}
+          projectId={selectedProjectId}
+          workspaceMasterDrawingId={selectedMasterDrawingId}
+          onUploadSuccess={async (drawing) => {
+            await Promise.all([
+              queryClient.invalidateQueries({
+                queryKey: ["drawing-catalog", selectedProjectId],
+              }),
+              queryClient.invalidateQueries({
+                queryKey: ["project-drawings", selectedProjectId],
+              }),
+            ]);
+            handleChooseDrawing(drawing.id);
+          }}
+        />
+      ) : null}
 
       {selectedProjectId != null && selectedMasterDrawingId != null ? (
         <DeleteDrawingDialog

@@ -14,6 +14,7 @@ from models.schemas import (
     ProjectResponse,
     ProjectListResponse,
     DashboardSummaryResponse,
+    DrawingCatalogResponse,
     DrawingResponse,
     DrawingSummary,
     DrawingDeleteSummaryResponse,
@@ -230,6 +231,35 @@ def get_project_drawing_delete_summary(
         is_canonical_master=is_canonical,
         master_drawing_id=master_drawing_id,
     )
+
+
+@router.get(
+    "/{project_id}/drawings/catalog",
+    response_model=DrawingCatalogResponse,
+)
+def catalog_project_drawings(
+    project_id: int,
+    q: Optional[str] = Query(None, max_length=80),
+    limit: int = Query(40, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+    order: str = Query(
+        "uploaded_desc",
+        pattern="^(uploaded_asc|uploaded_desc)$",
+        description="uploaded_asc is first uploaded to last. uploaded_desc is last uploaded to first.",
+    ),
+    db: Session = Depends(get_db),
+) -> DrawingCatalogResponse:
+    """Page drawings in a project by upload date. Registered before /{drawing_id}."""
+    from services.drawings import DrawingService
+
+    payload = DrawingService(db).catalog_project_drawings(
+        project_id,
+        query=q,
+        limit=limit,
+        offset=offset,
+        order=order,
+    )
+    return DrawingCatalogResponse(**payload)
 
 
 @router.get(
