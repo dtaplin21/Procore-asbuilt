@@ -138,11 +138,11 @@ async def _openai_anchor_tiebreaker(
     candidates: list[ProcoreInspectionProfile],
 ) -> Optional[tuple[str, float, str]]:
     """Optional LLM tie-breaker using only the two agents' anchor profiles."""
-    api_key = getattr(settings, "OPENAI_API_KEY", None)
+    api_key = getattr(settings, "openai_api_key", None)
     if not api_key or not candidates:
         return None
 
-    model = getattr(settings, "OPENAI_MODEL", "gpt-4o-mini")
+    model = getattr(settings, "openai_chat_model", "gpt-6.3-astra")
     payload = {
         "highlight": {
             "markup_id": highlight.markup_id,

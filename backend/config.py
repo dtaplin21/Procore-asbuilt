@@ -28,8 +28,8 @@ Application environment::
     DATABASE_SSL_INSECURE_DEV   # optional; local dev only — skip Postgres TLS cert verification (cloud DB)
     DATABASE_DISABLE_SSL_FOR_LOCALHOST  # default true in dev — sslmode=disable for localhost DB (non-TLS Postgres)
     OPENAI_API_KEY              # API host only — required for inspection/GPT features (beta)
-    OPENAI_CHAT_MODEL           # optional — defaults to gpt-4o-mini
-    OPENAI_VISION_MODEL         # optional — defaults to gpt-4o-mini
+    OPENAI_CHAT_MODEL           # optional — defaults to gpt-6.3-astra
+    OPENAI_VISION_MODEL         # optional — defaults to gpt-6.3-astra
     OCR_BACKEND                 # auto | tesseract | openai_vision (not openai_vision when DOCUMENT_AI_ENABLED)
     TESSERACT_CMD               # optional — path to tesseract binary when not on PATH
 
@@ -109,9 +109,9 @@ class Settings(BaseSettings):
     #: Required on the API host for inspection mapping / GPT calls (set ``OPENAI_API_KEY`` in env or ``backend/.env``).
     openai_api_key: Optional[str] = Field(default=None, description="OPENAI_API_KEY")
     #: Chat model for inspection pipeline (optional). Env: ``OPENAI_CHAT_MODEL``.
-    openai_chat_model: str = Field(default="gpt-4o-mini", description="OPENAI_CHAT_MODEL")
+    openai_chat_model: str = Field(default="gpt-6.3-astra", description="OPENAI_CHAT_MODEL")
     #: Vision model for OCR / image understanding (optional). Env: ``OPENAI_VISION_MODEL``.
-    openai_vision_model: str = Field(default="gpt-4o-mini", description="OPENAI_VISION_MODEL")
+    openai_vision_model: str = Field(default="gpt-6.3-astra", description="OPENAI_VISION_MODEL")
     #: OCR provider selection. Env: ``OCR_BACKEND``.
     ocr_backend: Literal["auto", "tesseract", "openai_vision"] = Field(
         default="auto",
@@ -336,7 +336,7 @@ class Settings(BaseSettings):
     def _strip_openai_model(cls, v: object) -> object:
         if isinstance(v, str):
             s = v.strip()
-            return s if s else "gpt-4o-mini"
+            return s if s else "gpt-6.3-astra"
         return v
 
     @field_validator("ocr_backend", mode="before")
