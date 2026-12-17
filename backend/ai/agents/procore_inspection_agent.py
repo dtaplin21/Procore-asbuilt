@@ -671,6 +671,38 @@ async def reconcile_markup_link(
         embed_fn=embed_fn,
     )
 
+    if match.matched is None and candidates:
+        # Fall back to the 3-agent spatial/contextual anchor bridge (FieldDrawingAgent ->
+        # ProcoreProjectAgent -> InspectionAnchorBridgeAgent).
+        from ai.agents.field_drawing_agent import build_highlight_anchor_profile
+        from ai.agents.inspection_anchor_bridge_agent import InspectionAnchorBridgeAgent
+        from ai.agents.procore_project_agent import build_procore_inspection_profile
+
+        highlight_profile = build_highlight_anchor_profile(db, markup, project_id=project_id)
+        procore_profiles = [build_procore_inspection_profile(c) for c in candidates]
+        decision = await InspectionAnchorBridgeAgent().match_highlight(
+            highlight_profile,
+            procore_profiles,
+            preferred_procore_project_id=preferred_procore_project_id,
+        )
+        if decision.status == "matched" and decision.matched_procore_inspection_id:
+            matched_row = next(
+                (
+                    c
+                    for c in candidates
+                    if str(c.procore_inspection_id) == str(decision.matched_procore_inspection_id)
+                ),
+                None,
+            )
+            if matched_row is not None:
+                match = InspectionMatchResult(
+                    matched=matched_row,
+                    status="matched",
+                    confidence=decision.confidence,
+                    method=decision.method,
+                    reason=decision.reason,
+                )
+
     now = _utcnow()
     link = (
         db.query(InspectionProcoreLink)
