@@ -19,6 +19,7 @@ from models.schemas import (
     EvidenceMatchReason,
     EvidenceRecordResponse,
     EvidenceDrawingLinkResponse,
+    DrawingCatalogResponse,
     ProjectDrawingsListResponse,
 )
 from config import settings
@@ -133,6 +134,34 @@ def list_drawings(
     """
     service = DrawingService(db)
     return service.list_project_drawings(project_id=project_id)
+
+
+@router.get(
+    "/api/projects/{project_id}/drawings/catalog",
+    response_model=DrawingCatalogResponse,
+)
+def catalog_drawings(
+    project_id: int,
+    q: Optional[str] = Query(None, max_length=80),
+    limit: int = Query(40, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+    order: str = Query(
+        "uploaded_desc",
+        pattern="^(uploaded_asc|uploaded_desc)$",
+        description="uploaded_asc is first uploaded to last. uploaded_desc is last uploaded to first.",
+    ),
+    db: Session = Depends(get_db),
+) -> DrawingCatalogResponse:
+    """Page drawings in a project by upload date. The first rows are the newest uploads."""
+    service = DrawingService(db)
+    payload = service.catalog_project_drawings(
+        project_id,
+        query=q,
+        limit=limit,
+        offset=offset,
+        order=order,
+    )
+    return DrawingCatalogResponse(**payload)
 
 
 @router.get("/api/projects/{project_id}/drawings/{drawing_id}", response_model=DrawingResponse)

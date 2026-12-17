@@ -34,6 +34,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import DrawingComparisonWorkspace from "@/components/drawings/DrawingComparisonWorkspace";
+import { DrawingCatalogSelect } from "@/components/drawings/drawing_catalog_select";
 import { DeleteDrawingDialog } from "@/components/drawings/DeleteDrawingDialog";
 import InspectionRunsPanel from "@/components/drawing-workspace/inspection_runs_panel";
 import { RegionEditor } from "@/components/drawing-workspace/region_editor";
@@ -43,7 +44,6 @@ import type {
   DrawingOverlay,
   ObjectStatus,
 } from "@shared/schema";
-import type { ProjectDrawingsResponse } from "@/types/drawing_workspace";
 import { useDrawingOverlays } from "@/hooks/use-inspection-runs";
 import { useRegionInspectionSummary } from "@/hooks/use-region-inspection-summary";
 import { useCanonicalMasterDrawing } from "@/hooks/use_canonical_master_drawing";
@@ -51,7 +51,6 @@ import { useObjectsQueryParams } from "@/hooks/use_objects_query_params";
 import { apiUrl } from "@/lib/api/base_url";
 import { useDrawingIndexStatus } from "@/hooks/use_drawing_index_status";
 import { drawingIndexStatusQueryKey, reindexDrawing } from "@/lib/api/drawing_index";
-import { fetchProjectDrawings, projectDrawingsQueryKey } from "@/lib/api/drawings";
 import {
   formatDrawingIndexSummary,
   isDrawingIndexInProgress,
@@ -138,26 +137,6 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
     if (urlProjectId) return;
     setProject(String(activeProjectId));
   }, [activeProjectId, projectIdFromUrlRaw, setProject]);
-
-  const drawingsQuery = useQuery<ProjectDrawingsResponse>({
-    queryKey:
-      selectedProjectId != null
-        ? projectDrawingsQueryKey(selectedProjectId)
-        : ["project-drawings", "disabled"],
-    queryFn: () => {
-      if (selectedProjectId === null) {
-        throw new Error("Missing project selection");
-      }
-      return fetchProjectDrawings(selectedProjectId);
-    },
-    enabled: selectedProjectId !== null,
-    refetchOnMount: "always",
-  });
-
-  const drawingsData = drawingsQuery.data;
-  const drawingsLoading = drawingsQuery.isLoading;
-
-  const drawings = drawingsData?.drawings ?? [];
 
   const masterWorkspaceQuery = useQuery({
     queryKey: [
@@ -289,27 +268,18 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
       setSelectedMasterDrawingId(null);
       return;
     }
-    if (canonicalLoading || !drawingsQuery.isSuccess) {
+    if (canonicalLoading) {
       return;
     }
 
-    const masters = drawingsQuery.data?.drawings ?? [];
-
     if (drawingIdFromUrl !== null) {
-      if (masters.some((m) => m.id === drawingIdFromUrl)) {
-        setSelectedMasterDrawingId(drawingIdFromUrl);
-        return;
-      }
+      setSelectedMasterDrawingId(drawingIdFromUrl);
+      return;
     }
 
-    if (
-      canonicalMasterId != null &&
-      masters.some((m) => m.id === canonicalMasterId)
-    ) {
+    if (canonicalMasterId != null) {
       setSelectedMasterDrawingId(canonicalMasterId);
-      if (drawingIdFromUrl !== canonicalMasterId) {
-        setDrawing(String(selectedProjectId), String(canonicalMasterId));
-      }
+      setDrawing(String(selectedProjectId), String(canonicalMasterId));
       return;
     }
 
@@ -317,27 +287,33 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
   }, [
     selectedProjectId,
     canonicalLoading,
-    drawingsQuery.isSuccess,
-    drawingsQuery.data,
     drawingIdFromUrl,
     canonicalMasterId,
     setDrawing,
   ]);
+
+  const handleChooseDrawing = useCallback(
+    (drawingId: number) => {
+      setIsManagingRegions(false);
+      setSelectedMasterDrawingId(drawingId);
+      if (selectedProjectId != null) {
+        setDrawing(String(selectedProjectId), String(drawingId));
+      }
+    },
+    [selectedProjectId, setDrawing],
+  );
 
   const masterDrawingName = useMemo(() => {
     if (selectedMasterDrawingId == null) return null;
     if (selectedMasterDrawingId === canonicalMasterId && canonicalMasterName) {
       return canonicalMasterName;
     }
-    const fromList = drawings.find((d) => d.id === selectedMasterDrawingId);
-    if (fromList?.name) return fromList.name;
     if (masterWorkspaceQuery.data?.name) return masterWorkspaceQuery.data.name;
     return `Drawing ${selectedMasterDrawingId}`;
   }, [
     selectedMasterDrawingId,
     canonicalMasterId,
     canonicalMasterName,
-    drawings,
     masterWorkspaceQuery.data?.name,
   ]);
 
@@ -432,13 +408,6 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
               .
             </p>
           )}
-          {drawingsQuery.isError ? (
-            <ErrorState
-              title="Could not load drawings"
-              error={drawingsQuery.error}
-              fallback="Failed to load drawings for this project."
-            />
-          ) : null}
         </div>
         <div className="flex items-center gap-2">
           <Button
@@ -468,18 +437,19 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
               <CardTitle className="shrink-0">Master sheet</CardTitle>
               {selectedProjectId != null ? (
                 <div className="space-y-1">
-                  <p
-                    className="text-sm text-muted-foreground"
-                    data-testid="objects-master-header"
-                  >
-                    Master sheet:{" "}
-                    <span className="font-medium text-foreground">
-                      {canonicalLoading || drawingsLoading
-                        ? "Loading…"
-                        : masterDrawingName ??
-                          "No canonical master sheet — upload a drawing on the Dashboard first."}
-                    </span>
-                  </p>
+                  <div className="space-y-1" data-testid="objects-master-header">
+                    <p className="text-sm text-muted-foreground">Drawing</p>
+                    {canonicalLoading ? (
+                      <p className="text-sm text-muted-foreground">Loading…</p>
+                    ) : (
+                      <DrawingCatalogSelect
+                        projectId={selectedProjectId}
+                        selectedDrawingId={selectedMasterDrawingId}
+                        selectedName={masterDrawingName}
+                        onSelect={handleChooseDrawing}
+                      />
+                    )}
+                  </div>
                   {selectedMasterDrawingId != null && indexInProgress ? (
                     <p
                       className="flex items-center gap-2 text-xs text-muted-foreground"
@@ -627,11 +597,11 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
                   <Layers className="h-12 w-12 opacity-50" />
                   <p className="font-medium">Drawing canvas</p>
                   <p className="text-sm">
-                    No canonical master sheet — upload a drawing on the{" "}
+                    Choose a drawing above, or upload one on the{" "}
                     <Link href={dashboardHrefForProject(activeProjectId)} className="text-primary hover:underline">
                       Dashboard
-                    </Link>{" "}
-                    first.
+                    </Link>
+                    .
                   </p>
                 </div>
               ) : masterWorkspaceQuery.isPending ? (

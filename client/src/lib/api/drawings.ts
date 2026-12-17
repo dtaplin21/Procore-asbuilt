@@ -1,6 +1,10 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { DrawingResponse } from "@shared/schema";
-import type { ProjectDrawingsResponse } from "@/types/drawing_workspace";
+import type {
+  DrawingCatalogOrder,
+  DrawingCatalogResponse,
+  ProjectDrawingsResponse,
+} from "@/types/drawing_workspace";
 
 import { apiRequest, requestJson, resolveFetchUrl } from "@/lib/api/http";
 import {
@@ -80,6 +84,28 @@ export async function fetchProjectDrawings(
 ): Promise<ProjectDrawingsResponse> {
   const pid = coerceProjectIdForApi(projectId);
   return requestJson<ProjectDrawingsResponse>(`/api/projects/${pid}/drawings`);
+}
+
+/** Page a project's drawings by name. The picker uses this instead of loading every sheet. */
+export async function fetchDrawingCatalog(
+  projectId: number | string,
+  options: {
+    query?: string;
+    limit?: number;
+    offset?: number;
+    order?: DrawingCatalogOrder;
+  } = {},
+): Promise<DrawingCatalogResponse> {
+  const pid = coerceProjectIdForApi(projectId);
+  const params = new URLSearchParams();
+  const query = options.query?.trim();
+  if (query) params.set("q", query);
+  params.set("limit", String(options.limit ?? 40));
+  params.set("offset", String(options.offset ?? 0));
+  params.set("order", options.order ?? "uploaded_desc");
+  return requestJson<DrawingCatalogResponse>(
+    `/api/projects/${pid}/drawings/catalog?${params.toString()}`,
+  );
 }
 
 /** Rendition-aware master drawing payload for DrawingViewer consumers. */

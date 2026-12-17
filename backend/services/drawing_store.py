@@ -50,6 +50,61 @@ def list_drawings(db: Session, project_id: int) -> List[Drawing]:
     )
 
 
+def _like_fragment(raw: str) -> str:
+    """Escape LIKE wildcards so a search is a literal name fragment."""
+    return (
+        raw.replace("\\", "\\\\")
+        .replace("%", "\\%")
+        .replace("_", "\\_")
+    )
+
+
+RECENT_DRAWING_COUNT = 3
+
+
+def search_drawings(
+    db: Session,
+    project_id: int,
+    *,
+    query: Optional[str] = None,
+    limit: int = 40,
+    offset: int = 0,
+    order: str = "uploaded_desc",
+) -> tuple[List[Drawing], int, int]:
+    """Page drawings in one project by upload date.
+
+    The first page starts with the three most recently uploaded matches, then
+    the rest in ``order``. ``uploaded_asc`` is first uploaded to last.
+    ``uploaded_desc`` is last uploaded to first. A name fragment in ``query``
+    limits both the recent pins and the rest of the page.
+    """
+    rows = db.query(Drawing).filter(Drawing.project_id == project_id)
+    text = (query or "").strip()
+    if text:
+        rows = rows.filter(Drawing.name.ilike(f"%{_like_fragment(text)}%", escape="\\"))
+    total = rows.count()
+    recent = (
+        rows.order_by(Drawing.created_at.desc(), Drawing.id.desc())
+        .limit(RECENT_DRAWING_COUNT)
+        .all()
+    )
+    recent_ids = [cast(int, row.id) for row in recent]
+    ordered = rows.filter(~Drawing.id.in_(recent_ids)) if recent_ids else rows
+    if order == "uploaded_asc":
+        ordered = ordered.order_by(Drawing.created_at.asc(), Drawing.id.asc())
+    else:
+        ordered = ordered.order_by(Drawing.created_at.desc(), Drawing.id.desc())
+
+    if offset < len(recent):
+        head = recent[offset:offset + limit]
+        room = limit - len(head)
+        tail = ordered.limit(room).all() if room else []
+        return head + tail, total, len(head)
+
+    tail = ordered.offset(offset - len(recent)).limit(limit).all()
+    return tail, total, 0
+
+
 def set_project_master(db: Session, project_id: int, drawing_id: int) -> None:
     """Declare the canonical master sheet. Does not commit."""
     from services.project_store import get_project

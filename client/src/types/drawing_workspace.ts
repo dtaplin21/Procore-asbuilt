@@ -38,6 +38,18 @@ export type ProjectDrawingsResponse = {
   drawings: ProjectDrawingCandidate[];
 };
 
+/** One page from GET /api/projects/{id}/drawings/catalog. */
+export type DrawingCatalogOrder = "uploaded_asc" | "uploaded_desc";
+
+export type DrawingCatalogResponse = {
+  drawings: ProjectDrawingCandidate[];
+  total: number;
+  limit: number;
+  offset: number;
+  /** Leading rows that are the most recently uploaded matches. */
+  recentCount: number;
+};
+
 export type NormalizedPoint = {
   x: number;
   y: number;

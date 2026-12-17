@@ -148,6 +148,13 @@ export default function DrawingViewer({
   const [savingHighlight, setSavingHighlight] = useState(false);
   const [saveModalOpen, setSaveModalOpen] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  useEffect(() => {
+    setDraftStrokes([]);
+    setHighlightArmed(false);
+    setErasingHighlight(false);
+    setSaveModalOpen(false);
+    setSaveError(null);
+  }, [drawing?.id]);
   const [eraseError, setEraseError] = useState<string | null>(null);
   const [selectedHighlightId, setSelectedHighlightId] = useState<string | null>(null);
   const [syncingProcore, setSyncingProcore] = useState(false);

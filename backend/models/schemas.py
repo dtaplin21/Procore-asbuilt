@@ -464,6 +464,22 @@ class ProjectDrawingsListResponse(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
 
+class DrawingCatalogResponse(BaseModel):
+    """One page of drawings for a project picker."""
+
+    drawings: List[DrawingSummary]
+    total: int
+    limit: int
+    offset: int
+    recent_count: int = Field(
+        default=0,
+        serialization_alias="recentCount",
+        description="How many leading rows are the most recently uploaded matches.",
+    )
+
+    model_config = ConfigDict(populate_by_name=True, serialize_by_alias=True)
+
+
 class DrawingRenditionResponse(BaseModel):
     page_number: int
     file_url: str
