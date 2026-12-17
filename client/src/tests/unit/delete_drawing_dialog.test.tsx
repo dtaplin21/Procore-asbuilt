@@ -6,12 +6,10 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { DeleteDrawingDialog } from "@/components/drawings/DeleteDrawingDialog";
 
 const mocks = vi.hoisted(() => ({
-  fetchDrawingDeleteSummary: vi.fn(),
   deleteProjectDrawing: vi.fn(),
 }));
 
 vi.mock("@/lib/api/projects", () => ({
-  fetchDrawingDeleteSummary: mocks.fetchDrawingDeleteSummary,
   deleteProjectDrawing: mocks.deleteProjectDrawing,
 }));
 
@@ -25,17 +23,6 @@ function renderWithQuery(ui: ReactElement) {
   return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
 }
 
-const summaryBody = {
-  alignmentsCount: 0,
-  diffsCount: 0,
-  regionsCount: 0,
-  overlaysCount: 0,
-  findingsWithDrawingCount: 0,
-  evidenceLinksCount: 0,
-  isCanonicalMaster: false,
-  masterDrawingId: 101,
-};
-
 describe("DeleteDrawingDialog", () => {
   beforeAll(() => {
     class ResizeObserverMock {
@@ -48,11 +35,10 @@ describe("DeleteDrawingDialog", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.fetchDrawingDeleteSummary.mockResolvedValue(summaryBody);
     mocks.deleteProjectDrawing.mockResolvedValue(undefined);
   });
 
-  it("loads delete summary and sends DELETE after typing the drawing name", async () => {
+  it("shows 'Are you sure?' and sends DELETE immediately when Delete is clicked", async () => {
     const onOpenChange = vi.fn();
     const onDeleteSuccess = vi.fn();
 
@@ -66,16 +52,10 @@ describe("DeleteDrawingDialog", () => {
       />
     );
 
-    await waitFor(() =>
-      expect(mocks.fetchDrawingDeleteSummary).toHaveBeenCalledWith(2, 101)
-    );
+    expect(screen.getByText("Are you sure?")).toBeInTheDocument();
+    expect(screen.queryByTestId("delete-drawing-confirm-name")).not.toBeInTheDocument();
 
     const deleteBtn = screen.getByTestId("delete-drawing-confirm");
-    expect(deleteBtn).toBeDisabled();
-
-    fireEvent.change(screen.getByTestId("delete-drawing-confirm-name"), {
-      target: { value: "Floor-1.pdf" },
-    });
     expect(deleteBtn).not.toBeDisabled();
 
     fireEvent.click(deleteBtn);
@@ -87,24 +67,19 @@ describe("DeleteDrawingDialog", () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
-  it("keeps Delete disabled when confirmation name does not match", async () => {
+  it("does not delete when Cancel is clicked", () => {
+    const onOpenChange = vi.fn();
+
     renderWithQuery(
       <DeleteDrawingDialog
-        projectId={1}
-        drawing={{ id: 55, name: "A.pdf" }}
+        projectId={2}
+        drawing={{ id: 101, name: "Floor-1.pdf" }}
         open
-        onOpenChange={vi.fn()}
+        onOpenChange={onOpenChange}
       />
     );
 
-    await waitFor(() =>
-      expect(mocks.fetchDrawingDeleteSummary).toHaveBeenCalled()
-    );
-
-    fireEvent.change(screen.getByTestId("delete-drawing-confirm-name"), {
-      target: { value: "B.pdf" },
-    });
-    expect(screen.getByTestId("delete-drawing-confirm")).toBeDisabled();
+    fireEvent.click(screen.getByTestId("delete-drawing-cancel"));
     expect(mocks.deleteProjectDrawing).not.toHaveBeenCalled();
   });
 });
