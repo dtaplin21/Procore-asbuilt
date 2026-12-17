@@ -8,6 +8,7 @@ export interface HighlightStroke {
   id: string;
   color: string;
   points: Pt[];
+  strokeWidth?: number;
 }
 
 export interface TouchHighlightLayerProps {
@@ -16,6 +17,7 @@ export interface TouchHighlightLayerProps {
   /** When true, tapping or dragging across any highlight erases it instead of drawing. */
   erasing?: boolean;
   color: string;
+  strokeWidth?: number;
   saved: HighlightStroke[];
   drafts: HighlightStroke[];
   selectedSavedId?: string | null;
@@ -33,25 +35,28 @@ function strokePoints(points: Pt[]): string {
 
 function HighlighterPath({
   stroke,
+  defaultStrokeWidth = 18,
   testId,
   selectable = false,
   selected = false,
   onSelect,
 }: {
   stroke: HighlightStroke;
+  defaultStrokeWidth?: number;
   testId?: string;
   selectable?: boolean;
   selected?: boolean;
   onSelect?: () => void;
 }) {
   if (stroke.points.length < 2) return null;
+  const baseWidth = stroke.strokeWidth ?? defaultStrokeWidth;
   return (
     <polyline
       data-testid={testId}
       data-selected={selected ? "true" : "false"}
       points={strokePoints(stroke.points)}
       stroke={stroke.color}
-      strokeWidth={selected ? 22 : 18}
+      strokeWidth={selected ? baseWidth + 4 : baseWidth}
       strokeLinecap="round"
       strokeLinejoin="round"
       fill="none"
@@ -104,6 +109,7 @@ export function TouchHighlightLayer({
   armed,
   erasing = false,
   color,
+  strokeWidth = 18,
   saved,
   drafts,
   selectedSavedId = null,
@@ -252,6 +258,7 @@ export function TouchHighlightLayer({
           <HighlighterPath
             key={stroke.id}
             stroke={stroke}
+            defaultStrokeWidth={strokeWidth}
             testId={`saved-highlight-${stroke.id}`}
             selectable={!interactive && Boolean(onSelectSaved)}
             selected={selectedSavedId === stroke.id}
@@ -259,11 +266,17 @@ export function TouchHighlightLayer({
           />
         ))}
         {drafts.map((stroke) => (
-          <HighlighterPath key={stroke.id} stroke={stroke} testId={`draft-highlight-${stroke.id}`} />
+          <HighlighterPath
+            key={stroke.id}
+            stroke={stroke}
+            defaultStrokeWidth={strokeWidth}
+            testId={`draft-highlight-${stroke.id}`}
+          />
         ))}
         {!erasing && live.length >= 2 ? (
           <HighlighterPath
-            stroke={{ id: "live", color, points: live }}
+            stroke={{ id: "live", color, points: live, strokeWidth }}
+            defaultStrokeWidth={strokeWidth}
             testId="live-highlight"
           />
         ) : null}

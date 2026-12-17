@@ -12,7 +12,6 @@ import {
   Eye,
   AlertTriangle,
   Loader2,
-  RefreshCw,
   Trash2,
   Plus,
 } from "lucide-react";
@@ -39,7 +38,6 @@ import { DrawingCatalogSelect } from "@/components/drawings/drawing_catalog_sele
 import { DeleteDrawingDialog } from "@/components/drawings/DeleteDrawingDialog";
 import { UploadDrawingModal } from "@/components/drawing-workspace/UploadDrawingModal";
 import InspectionRunsPanel from "@/components/drawing-workspace/inspection_runs_panel";
-import { RegionEditor } from "@/components/drawing-workspace/region_editor";
 import { ProcoreWritebackPanel } from "@/components/ProcoreWritebackPanel";
 import type {
   DrawingObject,
@@ -52,8 +50,6 @@ import { useCanonicalMasterDrawing } from "@/hooks/use_canonical_master_drawing"
 import { useObjectsQueryParams } from "@/hooks/use_objects_query_params";
 import { apiUrl } from "@/lib/api/base_url";
 import { useDrawingIndexStatus } from "@/hooks/use_drawing_index_status";
-import { drawingIndexStatusQueryKey, reindexDrawing } from "@/lib/api/drawing_index";
-import { projectDrawingsQueryKey } from "@/lib/api/drawings";
 import {
   formatDrawingIndexSummary,
   isDrawingIndexInProgress,
@@ -127,8 +123,6 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
   const [selectedTool, setSelectedTool] = useState<"select" | "pan" | "zoom">("select");
   const [fitToken, setFitToken] = useState(0);
   const [selectedMasterDrawingId, setSelectedMasterDrawingId] = useState<number | null>(null);
-  const [showInspectableAreas, setShowInspectableAreas] = useState(false);
-  const [isManagingRegions, setIsManagingRegions] = useState(false);
 
   /** Sync active project into URL when landing via sidebar (not a picker). */
   useEffect(() => {
@@ -161,7 +155,6 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
   });
 
   const queryClient = useQueryClient();
-  const [reindexPending, setReindexPending] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [uploadDialogOpen, setUploadDialogOpen] = useState(false);
   const drawingIndexQuery = useDrawingIndexStatus(
@@ -170,46 +163,6 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
   );
   const indexSummary = formatDrawingIndexSummary(drawingIndexQuery.data);
   const indexInProgress = isDrawingIndexInProgress(drawingIndexQuery.data?.status);
-
-  const handleReindexDrawing = useCallback(async () => {
-    if (selectedProjectId == null || selectedMasterDrawingId == null) return;
-    setReindexPending(true);
-    try {
-      await reindexDrawing(selectedProjectId, selectedMasterDrawingId);
-      await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: drawingIndexStatusQueryKey(
-            selectedProjectId,
-            selectedMasterDrawingId,
-          ),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: projectDrawingsQueryKey(selectedProjectId),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: [
-            "objects-workspace-drawing",
-            selectedProjectId,
-            selectedMasterDrawingId,
-          ],
-        }),
-      ]);
-      toast({
-        title: "Master index queued",
-        description:
-          "Re-running OCR, regions, and index pipelines. Status updates below.",
-      });
-    } catch (error) {
-      const message = getErrorMessage(error, "Could not enqueue re-index");
-      toast({
-        variant: "destructive",
-        title: "Re-index failed",
-        description: message,
-      });
-    } finally {
-      setReindexPending(false);
-    }
-  }, [queryClient, selectedMasterDrawingId, selectedProjectId]);
 
   const { data: objects, isLoading, error: objectsError } = useQuery<DrawingObject[]>({
     queryKey: ["/api/objects"],
@@ -298,7 +251,6 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
 
   const handleChooseDrawing = useCallback(
     (drawingId: number) => {
-      setIsManagingRegions(false);
       setSelectedMasterDrawingId(drawingId);
       if (selectedProjectId != null) {
         setDrawing(String(selectedProjectId), String(drawingId));
@@ -382,7 +334,7 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
         <div>
           <h1 className="text-2xl font-bold flex items-center gap-2" data-testid="text-page-title">
             <Layers className="w-6 h-6 text-muted-foreground" />
-            Master Drawing
+            Drawings
           </h1>
           <p className="text-muted-foreground">
             Mark inspected areas on the sheet with a finger. Choose a color, drag, then save.
@@ -499,23 +451,6 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
                           type="button"
                           variant="outline"
                           size="sm"
-                          data-testid="objects-reindex-button"
-                          disabled={reindexPending || indexInProgress}
-                          onClick={() => void handleReindexDrawing()}
-                        >
-                          <RefreshCw
-                            className={`mr-1.5 h-3.5 w-3.5 ${
-                              reindexPending || indexInProgress ? "animate-spin" : ""
-                            }`}
-                          />
-                          {reindexPending || indexInProgress
-                            ? "Re-running master…"
-                            : "Re-run master index"}
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
                           className="text-destructive hover:text-destructive"
                           data-testid="objects-delete-upload-button"
                           onClick={() => setDeleteDialogOpen(true)}
@@ -530,29 +465,6 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
               ) : null}
             </div>
             <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:flex-1 sm:justify-end">
-              {selectedProjectId != null && selectedMasterDrawingId != null ? (
-                <div className="flex flex-wrap items-center gap-3 text-sm">
-                  <label className="flex cursor-pointer items-center gap-2">
-                    <input
-                      type="checkbox"
-                      data-testid="show-inspectable-areas-toggle"
-                      checked={showInspectableAreas}
-                      onChange={(e) => setShowInspectableAreas(e.target.checked)}
-                      className="rounded border-border text-primary focus:ring-primary"
-                    />
-                    Show inspectable areas
-                  </label>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    data-testid="manage-regions-button"
-                    onClick={() => setIsManagingRegions((prev) => !prev)}
-                  >
-                    {isManagingRegions ? "Back to viewer" : "Manage regions"}
-                  </Button>
-                </div>
-              ) : null}
               <div className="flex items-center gap-1 bg-muted rounded-lg p-1 shrink-0">
                 <Button
                   variant={selectedTool === "select" ? "secondary" : "ghost"}
@@ -631,15 +543,6 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
                   error={masterWorkspaceQuery.error}
                   fallback="Check the network tab or try another drawing."
                 />
-              ) : isManagingRegions && masterWorkspaceQuery.data ? (
-                <RegionEditor
-                  projectId={selectedProjectId!}
-                  masterDrawingId={selectedMasterDrawingId!}
-                  imageUrl={apiUrl(masterWorkspaceQuery.data.fileUrl)}
-                  pageWidth={masterWorkspaceQuery.data.widthPx ?? 1000}
-                  pageHeight={masterWorkspaceQuery.data.heightPx ?? 1000}
-                  onClose={() => setIsManagingRegions(false)}
-                />
               ) : (
                 <DrawingComparisonWorkspace
                   projectId={selectedProjectId}
@@ -650,7 +553,7 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
                   focusedOverlayId={overlayIdFromUrlRaw ?? null}
                   onOverlayClick={handleOverlayClick}
                   regionSummary={regionSummaryQuery.data ?? []}
-                  showInspectableAreas={showInspectableAreas}
+                  showInspectableAreas={false}
                   onRegionClick={handleRegionClick}
                   canvasTool={selectedTool}
                   fitToken={fitToken}
@@ -673,7 +576,7 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
                 />
               ) : null}
 
-              {!isManagingRegions && selectedMasterDrawingId != null ? (
+              {selectedMasterDrawingId != null ? (
                 <p className="text-sm text-muted-foreground" data-testid="touch-inspection-hint">
                   Highlight is off until you pick a color. Drag across the sheet, then save. Saved
                   color marks that area as inspected.
@@ -681,7 +584,7 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
               ) : null}
             </div>
 
-            {selectedProjectId != null && selectedMasterDrawingId != null && !isManagingRegions ? (
+            {selectedProjectId != null && selectedMasterDrawingId != null ? (
               <details className="rounded-lg border border-border bg-card p-4 shadow-sm">
                 <summary className="cursor-pointer text-sm font-medium">Inspection history</summary>
                 <div className="pt-4">
@@ -943,7 +846,6 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
           open={deleteDialogOpen}
           onOpenChange={setDeleteDialogOpen}
           onDeleteSuccess={(deletedId) => {
-            setIsManagingRegions(false);
             queryClient.removeQueries({
               queryKey: ["objects-workspace-drawing", selectedProjectId, deletedId],
             });

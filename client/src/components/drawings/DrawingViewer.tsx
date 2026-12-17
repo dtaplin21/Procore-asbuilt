@@ -21,7 +21,9 @@ import { toOverlayRegions } from "@/lib/drawing-overlays/inspection_overlay";
 import type { RenderableRegion } from "@/lib/drawing-regions/region_display";
 import type { RegionInspectionSummaryEntry } from "@/lib/drawing-regions/types";
 import {
+  DEFAULT_HIGHLIGHT_THICKNESS,
   HIGHLIGHT_COLORS,
+  type HighlightThickness,
   erasePolylineAlongPath,
   erasePolylineAtPoint,
   formatInspectionHighlightLabel,
@@ -144,7 +146,58 @@ export default function DrawingViewer({
   const [highlightArmed, setHighlightArmed] = useState(false);
   const [erasingHighlight, setErasingHighlight] = useState(false);
   const [highlightColor, setHighlightColor] = useState<string>(HIGHLIGHT_COLORS[0].value);
+  const [highlightThickness, setHighlightThickness] = useState<HighlightThickness>(
+    DEFAULT_HIGHLIGHT_THICKNESS,
+  );
   const [draftStrokes, setDraftStrokes] = useState<HighlightStroke[]>([]);
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const [viewportSize, setViewportSize] = useState<{ width: number; height: number } | null>(null);
+  const [naturalSize, setNaturalSize] = useState<{ width: number; height: number } | null>(null);
+
+  useEffect(() => {
+    if (!fullScreen) {
+      setHighlightArmed(false);
+      setErasingHighlight(false);
+    }
+  }, [fullScreen]);
+
+  useEffect(() => {
+    setNaturalSize(
+      drawing?.widthPx && drawing?.heightPx
+        ? { width: drawing.widthPx, height: drawing.heightPx }
+        : null,
+    );
+  }, [drawing?.id, drawing?.widthPx, drawing?.heightPx]);
+
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const update = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        setViewportSize({ width: rect.width, height: rect.height });
+      }
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [drawing?.id]);
+
+  const fittedSize = useMemo(() => {
+    if (fullScreen || !viewportSize || !naturalSize) return null;
+    if (naturalSize.width <= 0 || naturalSize.height <= 0) return null;
+    const availW = Math.max(160, viewportSize.width - 32);
+    // Reserve space for the top zoom bar and highlight toolbar inside the viewer card.
+    const toolbarReserve = touchInspection ? 156 : 56;
+    const availH = Math.max(200, viewportSize.height - toolbarReserve);
+    const imgAspect = naturalSize.width / naturalSize.height;
+    const boxAspect = availW / availH;
+    if (imgAspect >= boxAspect) {
+      return { width: Math.floor(availW), height: Math.floor(availW / imgAspect) };
+    }
+    return { width: Math.floor(availH * imgAspect), height: Math.floor(availH) };
+  }, [fullScreen, viewportSize, naturalSize, touchInspection]);
   const [savingHighlight, setSavingHighlight] = useState(false);
   const [saveModalOpen, setSaveModalOpen] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -320,9 +373,14 @@ export default function DrawingViewer({
     setEraseError(null);
     setDraftStrokes((current) => [
       ...current,
-      { id: `draft-${draftSeq.current}`, color: highlightColor, points },
+      {
+        id: `draft-${draftSeq.current}`,
+        color: highlightColor,
+        points,
+        strokeWidth: highlightThickness,
+      },
     ]);
-  }, [highlightColor]);
+  }, [highlightColor, highlightThickness]);
 
   const eraseDraftAtPoint = useCallback((point: Pt) => {
     setEraseError(null);
@@ -342,6 +400,7 @@ export default function DrawingViewer({
             id: `draft-${draftSeq.current}`,
             color: stroke.color,
             points: piece,
+            strokeWidth: stroke.strokeWidth,
           });
         }
       }
@@ -509,6 +568,10 @@ export default function DrawingViewer({
 
   const onMasterLoad = useCallback(() => {
     setImageLoaded(true);
+    const img = masterImgRef.current;
+    if (img && img.naturalWidth > 0 && img.naturalHeight > 0) {
+      setNaturalSize({ width: img.naturalWidth, height: img.naturalHeight });
+    }
   }, []);
 
   if (!drawing) {
@@ -588,21 +651,30 @@ export default function DrawingViewer({
           armed={highlightArmed}
           erasing={erasingHighlight}
           color={highlightColor}
+          thickness={highlightThickness}
+          fullScreen={fullScreen}
           unsavedCount={draftStrokes.length}
           hasAnyHighlights={draftStrokes.length > 0 || savedHighlights.length > 0}
           saving={savingHighlight}
           onToggleArmed={() => {
+            if (!fullScreen) return;
             setErasingHighlight(false);
             setHighlightArmed((armed) => !armed);
           }}
           onToggleErasing={() => {
+            if (!fullScreen) return;
             setHighlightArmed(false);
             setErasingHighlight((erasing) => !erasing);
           }}
           onColor={(next) => {
+            if (!fullScreen) return;
             setHighlightColor(next);
             setErasingHighlight(false);
             setHighlightArmed(true);
+          }}
+          onThickness={(next) => {
+            if (!fullScreen) return;
+            setHighlightThickness(next);
           }}
           onUndo={() => setDraftStrokes((current) => current.slice(0, -1))}
           onSave={() => {
@@ -701,7 +773,7 @@ export default function DrawingViewer({
         </div>
       </div>
 
-      <div className="flex w-full min-h-[min(28rem,70vh)] flex-1">
+      <div ref={viewportRef} className="flex w-full min-h-[min(28rem,70vh)] flex-1">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <PanZoomContainer
           fullScreen={fullScreen}
@@ -713,9 +785,7 @@ export default function DrawingViewer({
             className={
               fullScreen
                 ? "relative inline-block max-w-none"
-                : touchInspection
-                  ? "relative block w-full"
-                  : "relative inline-block w-full max-w-[1200px]"
+                : "relative flex w-full items-center justify-center"
             }
             data-testid="drawing-viewer-stage"
           >
@@ -743,12 +813,15 @@ export default function DrawingViewer({
                     ref={masterImgRef}
                     src={drawing.fileUrl ? apiUrl(drawing.fileUrl) : ""}
                     alt={drawing.name}
+                    style={
+                      !fullScreen && fittedSize
+                        ? { width: fittedSize.width, height: fittedSize.height }
+                        : undefined
+                    }
                     className={
                       fullScreen
                         ? "relative z-0 block h-[100dvh] w-auto max-h-none max-w-none select-none"
-                        : touchInspection
-                          ? "relative z-0 block h-auto w-auto max-h-[85vh] max-w-full select-none"
-                          : "relative z-0 block max-h-[80vh] max-w-[1200px] select-none rounded"
+                        : "relative z-0 block max-h-[65vh] max-w-full object-contain select-none rounded"
                     }
                     onLoad={onMasterLoad}
                     onError={() => {
@@ -785,9 +858,10 @@ export default function DrawingViewer({
                   </div>
                   {touchInspection ? (
                     <TouchHighlightLayer
-                      armed={highlightArmed && !erasingHighlight && !savingHighlight}
-                      erasing={erasingHighlight && !savingHighlight}
+                      armed={fullScreen && highlightArmed && !erasingHighlight && !savingHighlight}
+                      erasing={fullScreen && erasingHighlight && !savingHighlight}
                       color={highlightColor}
+                      strokeWidth={highlightThickness}
                       saved={savedHighlights}
                       drafts={draftStrokes}
                       selectedSavedId={selectedHighlightId}

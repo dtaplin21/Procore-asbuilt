@@ -40,6 +40,18 @@ export const HIGHLIGHT_COLORS = [
 
 export type HighlightColor = (typeof HIGHLIGHT_COLORS)[number]["value"];
 
+/** Four highlight stroke thickness options (current 18px is the thickest). */
+export const HIGHLIGHT_THICKNESSES = [
+  { id: "thin", label: "Thin", width: 4 },
+  { id: "medium", label: "Medium", width: 8 },
+  { id: "thick", label: "Thick", width: 13 },
+  { id: "extra-thick", label: "Extra thick", width: 18 },
+] as const;
+
+export type HighlightThickness = (typeof HIGHLIGHT_THICKNESSES)[number]["width"];
+
+export const DEFAULT_HIGHLIGHT_THICKNESS: HighlightThickness = 18;
+
 const MIN_STEP = 0.002;
 const MIN_SPAN = 0.004;
 const MAX_POINTS = 4000;
