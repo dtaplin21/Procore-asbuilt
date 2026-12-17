@@ -14,7 +14,7 @@ import {
   Loader2,
   RefreshCw,
   Trash2,
-  Upload,
+  Plus,
 } from "lucide-react";
 import { Link } from "wouter";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -460,8 +460,8 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
                           data-testid="objects-upload-drawing-button"
                           onClick={() => setUploadDialogOpen(true)}
                         >
-                          <Upload className="mr-1.5 h-3.5 w-3.5" />
-                          Upload drawing
+                          <Plus className="mr-1.5 h-3.5 w-3.5" />
+                          Add drawing
                         </Button>
                       </div>
                     )}
@@ -914,7 +914,8 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
           open={uploadDialogOpen}
           onOpenChange={setUploadDialogOpen}
           projectId={selectedProjectId}
-          workspaceMasterDrawingId={selectedMasterDrawingId}
+          title="Add drawing"
+          description="Select a PDF or image. It will open in the viewer, and previous drawings remain selectable from the dropdown."
           onUploadSuccess={async (drawing) => {
             await Promise.all([
               queryClient.invalidateQueries({
