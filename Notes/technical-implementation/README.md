@@ -22,3 +22,4 @@ Use [`Notes/TEMPLATE_FEATURE_DOC.md`](../TEMPLATE_FEATURE_DOC.md) as a starting 
 | [`render_postgres_migration.md`](./render_postgres_migration.md) | Copy local Postgres schema+data to Render (`dump_restore_render_postgres.sh`) |
 | [`offline-field-sync.md`](./offline-field-sync.md) | Offline sync schema: devices, markup events, conflicts |
 | [`error-handling.md`](./error-handling.md) | Canonical error envelope, registry, backend/client playbooks, CI enforcement |
+| [`ai-orchestration.md`](./ai-orchestration.md) | AI agents and orchestrators: placement, Procore linking, three-agent anchor bridge, discrepancies |

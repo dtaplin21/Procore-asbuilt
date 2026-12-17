@@ -43,6 +43,8 @@ from services.procore_client import ProcoreAPIClient
 logger = logging.getLogger(__name__)
 
 INSPECTION_HIGHLIGHT_PREFIX = "Inspected:"
+INSPECTED_LEGACY_LABEL = "Inspected"
+UNNUMBERED_APP_INSPECTION_PREFIX = "markup-"
 _NUMBER_IN_NAME_RE = re.compile(
     r"(?:#|insp(?:ection)?[\s#-]*|no\.?\s*)([A-Za-z0-9][A-Za-z0-9_-]*)",
     re.IGNORECASE,
@@ -68,8 +70,14 @@ AIMatcherFn = Callable[
 ]
 
 
-def parse_app_highlight_label(label: Optional[str]) -> Optional[dict[str, str]]:
-    """Parse structured inspection highlight metadata from ``DrawingMarkup.label``."""
+def parse_inspection_highlight(label: Optional[str]) -> Optional[dict[str, str]]:
+    """Parse any inspection highlight label; ``inspectionNumber`` may be empty.
+
+    Mirrors the client's ``isInspectionHighlightMarkup``: legacy ``"Inspected"`` labels and
+    ``"Inspected:{...}"`` labels both count. Returns ``None`` for non-inspection labels.
+    """
+    if label == INSPECTED_LEGACY_LABEL:
+        return {"inspectionNumber": "", "notes": ""}
     if not label or not label.startswith(INSPECTION_HIGHLIGHT_PREFIX):
         return None
     try:
@@ -80,9 +88,15 @@ def parse_app_highlight_label(label: Optional[str]) -> Optional[dict[str, str]]:
         return None
     inspection_number = str(parsed.get("inspectionNumber") or "").strip()
     notes = str(parsed.get("notes") or "").strip()
-    if not inspection_number:
-        return None
     return {"inspectionNumber": inspection_number, "notes": notes}
+
+
+def parse_app_highlight_label(label: Optional[str]) -> Optional[dict[str, str]]:
+    """Parse inspection highlight metadata; ``None`` unless an inspection number is present."""
+    parsed = parse_inspection_highlight(label)
+    if not parsed or not parsed["inspectionNumber"]:
+        return None
+    return parsed
 
 
 def normalize_inspection_number(value: Optional[str]) -> tuple[str, Optional[str]]:
@@ -620,12 +634,13 @@ async def reconcile_markup_link(
     embed_fn: Optional[EmbedFn] = None,
 ) -> Optional[InspectionProcoreLink]:
     """Index highlight into Asbuilt RAG, match to Procore inspection, and persist link."""
-    parsed = parse_app_highlight_label(markup.label)
+    parsed = parse_inspection_highlight(markup.label)
     if not parsed:
         return None
 
-    app_number = parsed["inspectionNumber"]
     notes = parsed["notes"]
+    has_number = bool(parsed["inspectionNumber"])
+    app_number = parsed["inspectionNumber"] or f"{UNNUMBERED_APP_INSPECTION_PREFIX}{markup.id}"
 
     if drawing is None:
         drawing = db.get(Drawing, markup.drawing_id)
@@ -659,21 +674,30 @@ async def reconcile_markup_link(
         if raw_pid and raw_pid.isdigit():
             preferred_procore_project_id = raw_pid
 
-    match = await match_inspection_number_to_procore(
-        app_number,
-        candidates,
-        notes=notes,
-        project_name=project_name,
-        preferred_procore_project_id=preferred_procore_project_id,
-        db=db,
-        company_id=company_id,
-        ai_matcher=ai_matcher,
-        embed_fn=embed_fn,
-    )
+    if has_number:
+        match = await match_inspection_number_to_procore(
+            app_number,
+            candidates,
+            notes=notes,
+            project_name=project_name,
+            preferred_procore_project_id=preferred_procore_project_id,
+            db=db,
+            company_id=company_id,
+            ai_matcher=ai_matcher,
+            embed_fn=embed_fn,
+        )
+    else:
+        match = InspectionMatchResult(
+            matched=None,
+            status="unmatched",
+            confidence=None,
+            method="none",
+            reason="Highlight has no inspection number; no Procore inspection matched its drawing anchors.",
+        )
 
     if match.matched is None and candidates:
-        # Fall back to the 3-agent spatial/contextual anchor bridge (FieldDrawingAgent ->
-        # ProcoreProjectAgent -> InspectionAnchorBridgeAgent).
+        # 3-agent spatial/contextual anchor bridge (FieldDrawingAgent -> ProcoreProjectAgent ->
+        # InspectionAnchorBridgeAgent); the only matcher for highlights without a number.
         from ai.agents.field_drawing_agent import build_highlight_anchor_profile
         from ai.agents.inspection_anchor_bridge_agent import InspectionAnchorBridgeAgent
         from ai.agents.procore_project_agent import build_procore_inspection_profile
@@ -702,6 +726,14 @@ async def reconcile_markup_link(
                     method=decision.method,
                     reason=decision.reason,
                 )
+        elif not has_number:
+            match = InspectionMatchResult(
+                matched=None,
+                status=decision.status,
+                confidence=decision.confidence,
+                method=decision.method,
+                reason=decision.reason,
+            )
 
     now = _utcnow()
     link = (
@@ -792,7 +824,7 @@ async def reconcile_company_inspection_links(
     matched = 0
     unmatched = 0
     for markup in markups:
-        if not parse_app_highlight_label(markup.label):
+        if not parse_inspection_highlight(markup.label):
             continue
         total += 1
         link = await reconcile_markup_link(

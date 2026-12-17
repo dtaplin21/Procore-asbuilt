@@ -218,7 +218,10 @@ async def run_discrepancy_agent_for_company(
     notes_conflict_checker: Optional[NotesConflictCheckerFn] = None,
 ) -> dict[str, int]:
     """Audit all Procore inspections & Asbuilt highlights for a company and record discrepancies."""
-    from ai.agents.procore_inspection_agent import parse_app_highlight_label
+    from ai.agents.procore_inspection_agent import (
+        UNNUMBERED_APP_INSPECTION_PREFIX,
+        parse_inspection_highlight,
+    )
 
     now = _utcnow()
     procore_inspections = (
@@ -253,10 +256,18 @@ async def run_discrepancy_agent_for_company(
         if markup is None or markup.deleted_at is not None:
             continue
 
-        parsed = parse_app_highlight_label(markup.label) or {
+        parsed = parse_inspection_highlight(markup.label) or {
             "inspectionNumber": link.app_inspection_number,
             "notes": "",
         }
+        unnumbered = str(link.app_inspection_number or "").startswith(
+            UNNUMBERED_APP_INSPECTION_PREFIX
+        )
+        subject = (
+            "Highlighted area (no inspection number)"
+            if unnumbered
+            else f"Inspection #{link.app_inspection_number}"
+        )
         app_status = (markup.status or "").strip()
 
         # 1. Unmatched in Procore (only flag once Procore inspections have been synced)
@@ -272,10 +283,10 @@ async def run_discrepancy_agent_for_company(
                     app_inspection_number=link.app_inspection_number,
                     discrepancy_type="unmatched_in_procore",
                     severity="medium",
-                    title=f"Inspection #{link.app_inspection_number} not matched in Procore",
+                    title=f"{subject} not matched in Procore",
                     details=(
                         link.match_reason
-                        or f"Highlighted inspection #{link.app_inspection_number} could not be linked to a Procore inspection."
+                        or f"{subject} could not be linked to a Procore inspection."
                     ),
                     asbuilt_status=app_status or None,
                     procore_status=None,
@@ -302,7 +313,7 @@ async def run_discrepancy_agent_for_company(
                 app_inspection_number=link.app_inspection_number,
                 discrepancy_type="status_mismatch",
                 severity="high",
-                title=f"Status mismatch for Inspection #{link.app_inspection_number}",
+                title=f"Status mismatch for {subject}",
                 details=(
                     f"Procore-Asbuilt recorded '{app_status}', but Procore inspection "
                     f"'{procore_insp.name or procore_insp.procore_inspection_id}' shows "

@@ -11,11 +11,15 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from ai.agents import inspection_anchor_bridge_agent as bridge_module
 from ai.agents.procore_inspection_agent import (
     build_procore_inspection_url,
     extract_procore_inspection_number,
     match_inspection_number_to_procore,
     normalize_inspection_number,
+    parse_app_highlight_label,
+    parse_inspection_highlight,
+    reconcile_company_inspection_links,
     run_procore_inspection_agent_sync,
 )
 from api.routes import procore_inspection_links as links_route
@@ -341,3 +345,84 @@ def test_api_routes_list_links_and_sync_status(db_session):
         assert status_res.json()["intervalHours"] == 12.0
     finally:
         app.dependency_overrides.pop(links_route.get_db, None)
+
+
+def test_parse_inspection_highlight_accepts_unnumbered_labels():
+    assert parse_inspection_highlight("Inspected") == {"inspectionNumber": "", "notes": ""}
+    assert parse_inspection_highlight('Inspected:{"inspectionNumber":"","notes":"STA 12+50"}') == {
+        "inspectionNumber": "",
+        "notes": "STA 12+50",
+    }
+    assert parse_inspection_highlight("Inspected:not-json") is None
+    assert parse_inspection_highlight("Some other markup") is None
+    assert parse_app_highlight_label("Inspected") is None
+    assert parse_app_highlight_label('Inspected:{"inspectionNumber":"","notes":"x"}') is None
+
+
+def test_unnumbered_highlights_link_through_anchor_bridge(db_session, monkeypatch):
+    async def _no_tiebreaker(highlight, candidates):
+        return None
+
+    monkeypatch.setattr(bridge_module, "_openai_anchor_tiebreaker", _no_tiebreaker)
+
+    target = ProcoreAccountInspection(
+        company_id=1,
+        procore_project_id="555",
+        procore_project_name="Demo Plaza B",
+        procore_inspection_id="9001",
+        inspection_number="INSP-204",
+        name="Sanitary Sewer Backfill STA 12+50",
+        inspection_type="Plumbing",
+        procore_url="https://app.procore.com/555/project/checklists/lists/9001",
+        raw_json={"trade": {"name": "Plumbing"}},
+    )
+    distractor = ProcoreAccountInspection(
+        company_id=1,
+        procore_project_id="555",
+        procore_project_name="Demo Plaza B",
+        procore_inspection_id="9002",
+        inspection_number="INSP-205",
+        name="Electrical Panel Rough-In Level 1 South",
+        inspection_type="Electrical",
+        procore_url="https://app.procore.com/555/project/checklists/lists/9002",
+        raw_json={},
+    )
+    with_anchors = DrawingMarkup(
+        drawing_id=10,
+        page=1,
+        kind="polyline",
+        points_json=[[0.2, 0.3], [0.25, 0.35]],
+        label='Inspected:{"inspectionNumber":"","notes":"Backfill verified at STA 12+50"}',
+        inspection_type="Plumbing",
+        status="Passed",
+        color="#22C55E",
+        created_by="inspector",
+    )
+    legacy = DrawingMarkup(
+        drawing_id=10,
+        page=1,
+        kind="polyline",
+        points_json=[[0.6, 0.6], [0.7, 0.7]],
+        label="Inspected",
+        status="Passed",
+        color="#22C55E",
+        created_by="inspector",
+    )
+    db_session.add_all([target, distractor, with_anchors, legacy])
+    db_session.commit()
+
+    summary = asyncio.run(reconcile_company_inspection_links(db_session, company_id=1))
+    assert summary == {"total": 2, "matched": 1, "unmatched": 1}
+
+    matched = db_session.query(InspectionProcoreLink).filter_by(markup_id=with_anchors.id).one()
+    assert matched.match_status == "matched"
+    assert matched.match_method == "anchor_bridge"
+    assert matched.procore_inspection_id == "9001"
+    assert matched.procore_url == "https://app.procore.com/555/project/checklists/lists/9001"
+    assert matched.app_inspection_number == f"markup-{with_anchors.id}"
+    assert "12+50" in (matched.match_reason or "")
+
+    unmatched = db_session.query(InspectionProcoreLink).filter_by(markup_id=legacy.id).one()
+    assert unmatched.match_status == "unmatched"
+    assert unmatched.procore_url is None
+    assert unmatched.app_inspection_number == f"markup-{legacy.id}"

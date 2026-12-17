@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from ai.agents.discrepancy_agent import run_discrepancy_agent_for_company
 from ai.agents.procore_inspection_agent import (
-    parse_app_highlight_label,
+    parse_inspection_highlight,
     reconcile_markup_link,
     run_procore_inspection_agent_sync,
 )
@@ -161,7 +161,7 @@ async def list_drawing_inspection_links(
         missing = [
             m
             for m in markups
-            if m.id not in existing_markup_ids and parse_app_highlight_label(m.label) is not None
+            if m.id not in existing_markup_ids and parse_inspection_highlight(m.label) is not None
         ]
         if missing:
             candidates = (
