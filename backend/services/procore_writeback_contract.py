@@ -133,6 +133,14 @@ def _coerce_overlay_payload(overlay: Union[Dict[str, Any], "DrawingOverlay"]) ->
     }
 
 
+def _finding_may_leave_the_app(finding: Any) -> bool:
+    """Model findings stay internal until a person accepts them."""
+    source = getattr(finding, "source", None) or "human"
+    if source != "model":
+        return True
+    return getattr(finding, "accepted_at", None) is not None
+
+
 def extract_findings_from_overlays(
     overlays: Sequence[Union[Dict[str, Any], "DrawingOverlay"]],
 ) -> List[Dict[str, Any]]:
@@ -455,7 +463,7 @@ def build_writeback_contract(
         finding = findings_lookup.get(finding_id)
         if finding is None:
             finding = storage.get_finding(finding_id, project_id=project_id)
-        if finding is not None:
+        if finding is not None and _finding_may_leave_the_app(finding):
             finding_ctx = FindingContext(
                 id=int(getattr(finding, "id", 0)),
                 type=str(finding.type),

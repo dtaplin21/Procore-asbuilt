@@ -41,6 +41,16 @@ def stable_request_hash(payload: dict[str, Any]) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
+def reject_failed_replay(status: str | None) -> None:
+    """A failed attempt must not be returned as a successful response."""
+    if status == "failed":
+        from errors import Conflict
+
+        raise Conflict(
+            "The previous attempt failed. Retry with a new Idempotency-Key."
+        )
+
+
 def begin_idempotent_operation(
     db: Session,
     *,

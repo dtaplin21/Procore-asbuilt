@@ -219,6 +219,9 @@ class Finding(Base):
     affected_items = Column(JSON, default=list)
 
     resolved = Column(Boolean, default=False, nullable=False)
+    # model findings stay unconfirmed until a person accepts them.
+    source = Column(String, nullable=False, default="human", server_default="human")
+    accepted_at = Column(DateTime, nullable=True)
 
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), index=True)
 
@@ -489,6 +492,7 @@ class InspectionResult(Base):
 
     outcome = Column(String, nullable=False, server_default="unknown")  # pass | fail | mixed | unknown
     notes = Column(Text, nullable=True)
+    source = Column(String, nullable=False, default="human", server_default="human")
 
     created_at = Column(DateTime, nullable=False, server_default=func.now())
 

@@ -30,10 +30,15 @@ def get_projects(
     *,
     limit: int = 50,
     offset: int = 0,
+    company_ids: Optional[List[int]] = None,
 ) -> tuple[List[Project], int]:
     q = db.query(Project)
     if company_id is not None:
         q = q.filter(Project.company_id == company_id)
+    if company_ids is not None:
+        if not company_ids:
+            return [], 0
+        q = q.filter(Project.company_id.in_(company_ids))
     base = q.order_by(Project.name.asc())
     total = base.count()
     items = base.limit(limit).offset(offset).all()

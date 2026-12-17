@@ -6,10 +6,11 @@ from errors import DrawingNotFound, NotFound
 from datetime import datetime
 from typing import Any
 
-from fastapi import APIRouter, Depends, Header, Query
+from fastapi import APIRouter, Depends, Header, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
+from config import settings
 from database import get_db
 from models.models import Drawing
 from services import drawing_markups as svc
@@ -17,9 +18,20 @@ from services import drawing_markups as svc
 router = APIRouter(tags=["drawing-markups"])
 
 
-def current_user_name(x_procore_user: str | None = Header(default=None)) -> str:
-    """Replace with the app's real auth dependency. This reads the name the embed bridge sends."""
-    return (x_procore_user or "unknown").strip() or "unknown"
+def current_user_name(
+    request: Request,
+    x_procore_user: str | None = Header(default=None),
+) -> str:
+    """Name stored on a markup. A signed-in user wins over the client header."""
+    user = getattr(request.state, "user", None) or {}
+    email = user.get("email") if isinstance(user, dict) else None
+    if isinstance(email, str) and email.strip():
+        return email.strip()
+    if not settings.auth_required:
+        header_name = (x_procore_user or "").strip()
+        if header_name:
+            return header_name
+    return "unknown"
 
 
 class MarkupIn(BaseModel):

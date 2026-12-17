@@ -126,9 +126,11 @@ class ProcoreOAuth:
         expires_at = conn.token_expires_at
         if expires_at is not None and expires_at.tzinfo is None:
             expires_at = expires_at.replace(tzinfo=timezone.utc)
+        from services.token_cipher import reveal_token
+
         return {
-            "access_token": conn.access_token,
-            "refresh_token": conn.refresh_token,
+            "access_token": reveal_token(conn.access_token),
+            "refresh_token": reveal_token(conn.refresh_token),
             "expires_at": expires_at,
             "token_type": conn.token_type or "Bearer",
             "scope": conn.scope,
@@ -150,7 +152,9 @@ class ProcoreOAuth:
             self.db.rollback()
             return payload
 
-        current_refresh = conn.refresh_token
+        from services.token_cipher import reveal_token
+
+        current_refresh = reveal_token(conn.refresh_token)
         company_id = cast(int, conn.company_id)
         current_token_type = conn.token_type or "Bearer"
         current_scope = conn.scope
@@ -176,7 +180,7 @@ class ProcoreOAuth:
                     if latest is not None and self._token_still_valid(latest.token_expires_at):
                         return self._connection_payload(latest)
                     if status in (400, 401) and (
-                        latest is None or latest.refresh_token != current_refresh
+                        latest is None or reveal_token(latest.refresh_token) != current_refresh
                     ):
                         raise ProcoreTokenRefreshConflict(details=details)
                     if status == 401:
@@ -307,6 +311,37 @@ class ProcoreOAuth:
         if internal_company_id is None:
             raise ProcoreOAuthError(message="No Procore companies found")
 
+        from models.models import User, UserCompany
+
+        email = (user_info.get("email") or f"procore-{procore_user_id}@users.procore").strip()
+        account = self.db.query(User).filter(User.email == email).first()
+        if account is None:
+            account = User(email=email)
+            self.db.add(account)
+            self.db.flush()
+        for company_row in (
+            self.db.query(Company)
+            .filter(Company.procore_company_id.in_(company_ids))
+            .all()
+        ):
+            link = (
+                self.db.query(UserCompany)
+                .filter(
+                    UserCompany.user_id == account.id,
+                    UserCompany.company_id == company_row.id,
+                )
+                .first()
+            )
+            if link is None:
+                self.db.add(
+                    UserCompany(
+                        user_id=account.id,
+                        company_id=company_row.id,
+                        role="member",
+                    )
+                )
+        self.db.flush()
+
         # Persist token payload for default (first) company and set active context
         upsert_connection(
             db=self.db,
@@ -322,6 +357,7 @@ class ProcoreOAuth:
 
         return {
             "procore_user_id": procore_user_id,
+            "internal_user_id": int(account.id),
             "email": user_info.get("email", ""),
             "name": user_info.get("name", ""),
             "company_ids": company_ids,

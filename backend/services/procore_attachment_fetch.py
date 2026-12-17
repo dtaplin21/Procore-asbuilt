@@ -142,11 +142,13 @@ def _active_connection_for_company(
 
 
 def _ensure_access_token(db: Session, conn: ProcoreConnection) -> str:
+    from services.token_cipher import reveal_token, seal_token
+
     expires_at = cast(datetime, conn.token_expires_at)
     if datetime.utcnow() < expires_at - timedelta(minutes=5):
-        return cast(str, conn.access_token)
+        return reveal_token(cast(str, conn.access_token))
 
-    refresh_token = cast(str, conn.refresh_token)
+    refresh_token = reveal_token(cast(str, conn.refresh_token))
     try:
         with httpx.Client(timeout=30.0) as client:
             response = client.post(
@@ -169,13 +171,13 @@ def _ensure_access_token(db: Session, conn: ProcoreConnection) -> str:
 
     expires_in = int(token_data.get("expires_in", 3600))
     expires_at = datetime.utcnow() + timedelta(seconds=expires_in)
-    conn.access_token = str(token_data["access_token"])
-    conn.refresh_token = str(token_data.get("refresh_token", refresh_token))
+    conn.access_token = seal_token(str(token_data["access_token"]))
+    conn.refresh_token = seal_token(str(token_data.get("refresh_token", refresh_token)))
     conn.token_expires_at = expires_at
     conn.token_type = str(token_data.get("token_type", conn.token_type or "Bearer"))
     db.add(conn)
     db.flush()
-    return cast(str, conn.access_token)
+    return reveal_token(cast(str, conn.access_token))
 
 
 def _lookup_attachment_download_url(

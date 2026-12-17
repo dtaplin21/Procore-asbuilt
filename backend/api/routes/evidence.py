@@ -227,8 +227,9 @@ async def upload_evidence(
             return EvidenceRecordResponse(**cached_resp)
         if row_status == "in_progress":
             raise Conflict("Request already in progress")
-        if row_status == "failed" and cached_resp:
-            return EvidenceRecordResponse(**cached_resp)
+        from services.idempotency import reject_failed_replay
+
+        reject_failed_replay(row_status)
 
     proj = db.query(Project).filter(Project.id == project_id).first()
     if not proj:

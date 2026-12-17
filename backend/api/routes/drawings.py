@@ -88,8 +88,9 @@ async def upload_drawing(
             return DrawingResponse(**cached_resp)
         if row_status == "in_progress":
             raise Conflict("Request already in progress")
-        if row_status == "failed" and cached_resp:
-            return DrawingResponse(**cached_resp)
+        from services.idempotency import reject_failed_replay
+
+        reject_failed_replay(row_status)
 
     storage_key = save_upload_from_bytes(
         file_bytes, project_id, category="drawings", content_type=content_type, original_name=original_name

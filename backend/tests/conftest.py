@@ -17,6 +17,10 @@ from typing import cast
 import pytest
 from sqlalchemy.orm import Session
 
+from config import settings
+
+settings.auth_required = False
+
 from database import SessionLocal
 from models.models import Company, Drawing, Project
 from services.storage import (

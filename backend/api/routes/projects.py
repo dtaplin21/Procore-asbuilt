@@ -1,11 +1,13 @@
-from errors import DrawingNotFound, NotFound, ProjectNotFound
-from fastapi import APIRouter, Depends, File, Query, UploadFile
+from errors import DrawingNotFound, Forbidden, NotFound, ProjectNotFound
+from fastapi import APIRouter, Depends, File, Query, Request, UploadFile
 from fastapi.responses import FileResponse
 
 from sqlalchemy.orm import Session
 from typing import List, Optional, cast
 
 from api.dependencies import get_db
+from api.security import company_ids_for_user
+from config import settings
 from services.drawing_workspace import drawing_file_api_path, serialize_drawing_for_workspace
 from services.drawing_render_jobs import enqueue_drawing_render_job
 from services.storage import StorageService
@@ -29,14 +31,26 @@ router = APIRouter(prefix="/api/projects", tags=["projects"])
 
 @router.get("", response_model=ProjectListResponse)
 async def get_projects(
+    request: Request,
     company_id: Optional[int] = Query(None),
     limit: int = Query(50, ge=1, le=100),
     offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
 ):
     """List projects with pagination (limit, offset)."""
+    company_ids = None
+    if settings.auth_required:
+        user = getattr(request.state, "user", None) or {}
+        uid = user.get("id") if isinstance(user, dict) else None
+        allowed = company_ids_for_user(db, int(uid)) if isinstance(uid, int) else []
+        if company_id is not None and company_id not in allowed:
+            raise Forbidden("You don't have access to this.")
+        if company_id is None:
+            company_ids = allowed
     storage = StorageService(db)
-    items, total = storage.get_projects(company_id=company_id, limit=limit, offset=offset)
+    items, total = storage.get_projects(
+        company_id=company_id, limit=limit, offset=offset, company_ids=company_ids
+    )
     return ProjectListResponse(
         items=[ProjectResponse.model_validate(p) for p in items],
         total=total,

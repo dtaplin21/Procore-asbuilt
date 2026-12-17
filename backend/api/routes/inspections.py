@@ -134,8 +134,9 @@ def create_inspection_run(
             return InspectionRunResponse(**cached_resp)
         if row_status == "in_progress":
             raise Conflict("Request already in progress")
-        if row_status == "failed":
-            return InspectionRunResponse(**cached_resp)
+        from services.idempotency import reject_failed_replay
+
+        reject_failed_replay(row_status)
 
     storage = StorageService(db)
     _ensure_project_exists(storage, project_id)

@@ -3,10 +3,11 @@ Procore Authentication Routes
 Handles OAuth flow and user authentication
 """
 from fastapi import APIRouter, Depends, Query, Request
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
 from api.dependencies import get_db, get_idempotency_key
+from api.security import procore_actor
 from config import settings
 from services.idempotency import (
     begin_idempotent_operation,
@@ -35,8 +36,6 @@ from services.procore_sync_scheduler import try_enqueue_procore_inspection_sync
 
 router = APIRouter(prefix="/api/procore", tags=["procore-auth"])
 
-# Store state temporarily (in production, use Redis or database)
-_oauth_states = {}
 
 @router.get("/oauth/authorize")
 async def authorize_procore(
@@ -44,35 +43,27 @@ async def authorize_procore(
     db: Session = Depends(get_db)
 ):
     """Initiate Procore OAuth authorization flow"""
+    from api.security import make_oauth_state
+
     oauth = ProcoreOAuth(db)
-    
-    # Generate secure state
-    state = oauth.generate_state()
-    
-    # Store state temporarily (in production, store in session/Redis)
-    _oauth_states[state] = {
-        "created_at": datetime.utcnow(),
-        "user_session": None  # Could store user session ID here
-    }
-    
-    # Generate authorization URL
+    state = make_oauth_state()
     auth_url = oauth.get_authorization_url(state)
-    
-    # Redirect to Procore
     return RedirectResponse(url=auth_url)
 
 @router.get("/oauth/callback")
 async def procore_oauth_callback(
+    request: Request,
     code: str = Query(...),
     state: str = Query(...),
     error: Optional[str] = Query(None),
     db: Session = Depends(get_db),
 ):
     """Handle OAuth callback from Procore (DB persistence, no temp IDs)"""
+    from api.security import oauth_state_is_valid, scope_is_https, session_cookie_header
+
     oauth = ProcoreOAuth(db)
 
-    # Verify state
-    if state not in _oauth_states:
+    if not oauth_state_is_valid(state):
         raise ProcoreOAuthStateInvalid("Invalid state parameter")
 
     if error:
@@ -86,15 +77,9 @@ async def procore_oauth_callback(
 
     procore_user_id = str(user.get("procore_user_id", ""))
 
-    # Clean up state
-    del _oauth_states[state]
-
-    # Determine the internal company_id we activated (first company persisted in sync_user_info)
     active_conn = get_active_connection(db, procore_user_id)
     active_company_id = cast(int, active_conn.company_id) if active_conn else None
 
-    # Trigger immediate Procore AI sync + Cross-System RAG indexing on account connect.
-    # Must not block the OAuth redirect on enqueue failure.
     if active_company_id is not None and procore_user_id:
         try_enqueue_procore_inspection_sync(
             db,
@@ -102,17 +87,40 @@ async def procore_oauth_callback(
             procore_user_id=procore_user_id,
         )
 
-    # Redirect to frontend (same origin as CORS / deployed SPA — config, not hardcoded)
     base = f"{settings.frontend_public_url.rstrip('/')}/settings"
-    qs = f"?procore_connected=true&user_id={procore_user_id}"
-    if active_company_id is not None:
-        qs += f"&company_id={active_company_id}"
+    response = RedirectResponse(url=f"{base}?procore_connected=true")
+    uid = user.get("internal_user_id")
+    if isinstance(uid, int):
+        response.headers.append(
+            "set-cookie",
+            session_cookie_header(
+                {"uid": uid, "procore_user_id": procore_user_id},
+                secure=scope_is_https(request.scope),
+            ),
+        )
+    return response
 
-    return RedirectResponse(url=f"{base}{qs}")
+
+@router.get("/session")
+async def procore_session(request: Request, db: Session = Depends(get_db)):
+    """Who this device is signed in as. The screen calls this on every visit."""
+    auth_session = getattr(request.state, "auth_session", None) or {}
+    procore_user_id = auth_session.get("procore_user_id") if isinstance(auth_session, dict) else None
+    if not procore_user_id:
+        return {"connected": False, "procore_user_id": None, "active_company_id": None}
+    conn = get_active_connection(db, str(procore_user_id))
+    if conn is None:
+        return {"connected": False, "procore_user_id": None, "active_company_id": None}
+    return {
+        "connected": True,
+        "procore_user_id": str(procore_user_id),
+        "active_company_id": int(conn.company_id),
+    }
+
 
 @router.post("/oauth/refresh")
 async def refresh_procore_token(
-    user_id: str = Query(...),
+    user_id: str = Depends(procore_actor),
     idempotency_key: str = Depends(get_idempotency_key),
     db: Session = Depends(get_db),
 ):
@@ -135,8 +143,9 @@ async def refresh_procore_token(
             return cached_resp
         if row_status == "in_progress":
             raise ProcoreTokenRefreshConflict("Refresh already in progress")
-        if row_status == "failed":
-            return cached_resp
+        from services.idempotency import reject_failed_replay
+
+        reject_failed_replay(row_status)
 
     try:
         oauth = ProcoreOAuth(db)
@@ -157,7 +166,7 @@ async def refresh_procore_token(
 
 @router.get("/status")
 async def get_procore_status(
-    user_id: str = Query(...),
+    user_id: str = Depends(procore_actor),
     db: Session = Depends(get_db),
 ):
     """Get Procore connection status for user (DB-backed)."""
@@ -222,7 +231,7 @@ async def get_procore_status(
 
 @router.get("/me")
 async def get_current_user(
-    user_id: str = Query(...),
+    user_id: str = Depends(procore_actor),
     db: Session = Depends(get_db)
 ):
     """Get current authenticated user info"""
@@ -236,7 +245,7 @@ async def get_current_user(
 
 @router.get("/companies")
 async def get_companies(
-    user_id: str = Query(...),
+    user_id: str = Depends(procore_actor),
     db: Session = Depends(get_db)
 ):
     """List all companies user has access to"""
@@ -251,7 +260,7 @@ async def get_companies(
 
 @router.get("/companies/local")
 async def get_local_companies(
-    user_id: str = Query(...),
+    user_id: str = Depends(procore_actor),
     db: Session = Depends(get_db),
 ):
     """
@@ -278,7 +287,7 @@ async def get_local_companies(
 
 @router.post("/company/select")
 async def select_active_company(
-    user_id: str = Query(...),
+    user_id: str = Depends(procore_actor),
     company_id: int = Query(...),
     idempotency_key: str = Depends(get_idempotency_key),
     db: Session = Depends(get_db),
@@ -305,8 +314,9 @@ async def select_active_company(
             return cached_resp
         if row_status == "in_progress":
             raise Conflict("Company select already in progress")
-        if row_status == "failed":
-            return cached_resp
+        from services.idempotency import reject_failed_replay
+
+        reject_failed_replay(row_status)
 
     conn = get_connection(db, company_id, user_id)
     if not conn:
@@ -334,7 +344,7 @@ async def select_active_company(
 
 @router.get("/projects")
 async def get_projects(
-    user_id: str = Query(...),
+    user_id: str = Depends(procore_actor),
     company_id: Optional[str] = Query(None),
     db: Session = Depends(get_db)
 ):
@@ -350,7 +360,7 @@ async def get_projects(
 @router.get("/projects/{project_id}")
 async def get_project(
     project_id: str,
-    user_id: str = Query(...),
+    user_id: str = Depends(procore_actor),
     company_id: Optional[str] = Query(None),
     db: Session = Depends(get_db)
 ):
@@ -366,7 +376,7 @@ async def get_project(
 @router.get("/projects/{project_id}/team")
 async def get_project_team(
     project_id: str,
-    user_id: str = Query(...),
+    user_id: str = Depends(procore_actor),
     company_id: Optional[str] = Query(None),
     db: Session = Depends(get_db)
 ):
@@ -379,9 +389,21 @@ async def get_project_team(
         team = await client.get_project_users(project_id, company_id)
         return team
 
+def _signed_out(body: dict, request: Request) -> JSONResponse:
+    from api.security import clear_session_cookie_header, scope_is_https
+
+    response = JSONResponse(body)
+    response.headers.append(
+        "set-cookie",
+        clear_session_cookie_header(secure=scope_is_https(request.scope)),
+    )
+    return response
+
+
 @router.post("/disconnect")
 async def disconnect_procore(
-    user_id: str = Query(...),
+    request: Request,
+    user_id: str = Depends(procore_actor),
     company_id: Optional[int] = Query(None),
     idempotency_key: str = Depends(get_idempotency_key),
     db: Session = Depends(get_db),
@@ -408,26 +430,24 @@ async def disconnect_procore(
         row_status = getattr(idem_row, "status", None)
         cached_resp = dict(getattr(idem_row, "response_payload", None) or {})
         if row_status == "completed":
-            return cached_resp
+            return _signed_out(cached_resp, request)
         if row_status == "in_progress":
             raise Conflict("Disconnect already in progress")
-        if row_status == "failed":
-            return cached_resp
+        from services.idempotency import reject_failed_replay
+
+        reject_failed_replay(row_status)
 
     if company_id is None:
         active = get_active_connection(db, user_id)
         if not active:
-            fail_idempotent_operation(
-                db,
-                row_id=cast(int, idem_row.id),
-                response_payload={"success": False, "error": "No Procore connection found"},
-            )
-            raise ProcoreNotConnected("No Procore connection found")
+            body = {"success": True, "message": "Disconnected from Procore"}
+            finish_idempotent_operation(db, row_id=cast(int, idem_row.id), response_payload=body)
+            return _signed_out(body, request)
         company_id = cast(int, active.company_id)
 
     delete_connection(db, user_id, company_id)
 
     response = {"success": True, "message": "Disconnected from Procore"}
     finish_idempotent_operation(db, row_id=cast(int, idem_row.id), response_payload=response)
-    return response
+    return _signed_out(response, request)
 

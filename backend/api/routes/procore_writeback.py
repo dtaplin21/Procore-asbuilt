@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from typing import Optional, cast
 
 from api.dependencies import get_db, get_idempotency_key
+from api.security import procore_actor
 from models.schemas import (
     InspectionItemWritebackRequest,
     InspectionItemWritebackResponse,
@@ -62,7 +63,7 @@ router = APIRouter(prefix="/api/projects", tags=["procore-writeback"])
 async def procore_writeback(
     project_id: int,
     body: ProcoreWritebackRequest,
-    user_id: str = Query(..., description="Procore user ID for auth"),
+    user_id: str = Depends(procore_actor),
     idempotency_key: str = Depends(get_idempotency_key),
     db: Session = Depends(get_db),
 ) -> ProcoreWritebackResponse:
@@ -104,8 +105,9 @@ async def procore_writeback(
             return ProcoreWritebackResponse(**cached_resp)
         if row_status == "in_progress":
             raise Conflict("Request already in progress")
-        if row_status == "failed":
-            return ProcoreWritebackResponse(**cached_resp)
+        from services.idempotency import reject_failed_replay
+
+        reject_failed_replay(row_status)
 
     run = (
         db.query(InspectionRun)
@@ -221,7 +223,7 @@ async def procore_writeback(
 async def procore_observation_writeback(
     project_id: int,
     body: ObservationWritebackRequest,
-    user_id: str = Query(..., description="Procore user ID for auth"),
+    user_id: str = Depends(procore_actor),
     idempotency_key: str = Depends(get_idempotency_key),
     db: Session = Depends(get_db),
 ) -> ProcoreWritebackResponse:
@@ -258,8 +260,9 @@ async def procore_observation_writeback(
             return ProcoreWritebackResponse(**cached_resp)
         if row_status == "in_progress":
             raise Conflict("Request already in progress")
-        if row_status == "failed":
-            return ProcoreWritebackResponse(**cached_resp)
+        from services.idempotency import reject_failed_replay
+
+        reject_failed_replay(row_status)
 
     contract = build_observation_writeback_contract(db, project_id, body.finding_id)
 
@@ -342,7 +345,7 @@ async def procore_observation_writeback(
 async def procore_punch_item_writeback(
     project_id: int,
     body: PunchItemWritebackRequest,
-    user_id: str = Query(..., description="Procore user ID for auth"),
+    user_id: str = Depends(procore_actor),
     idempotency_key: str = Depends(get_idempotency_key),
     db: Session = Depends(get_db),
 ) -> PunchItemWritebackResponse:
@@ -379,8 +382,9 @@ async def procore_punch_item_writeback(
             return PunchItemWritebackResponse(**cached_resp)
         if row_status == "in_progress":
             raise Conflict("Request already in progress")
-        if row_status == "failed":
-            return PunchItemWritebackResponse(**cached_resp)
+        from services.idempotency import reject_failed_replay
+
+        reject_failed_replay(row_status)
 
     contract = build_punch_item_writeback_contract(db, project_id, body.finding_id)
 
@@ -464,7 +468,7 @@ async def procore_punch_item_writeback(
 async def procore_inspection_items_writeback(
     project_id: int,
     body: InspectionItemWritebackRequest,
-    user_id: str = Query(..., description="Procore user ID for auth"),
+    user_id: str = Depends(procore_actor),
     idempotency_key: str = Depends(get_idempotency_key),
     db: Session = Depends(get_db),
 ) -> InspectionItemWritebackResponse:
@@ -502,8 +506,9 @@ async def procore_inspection_items_writeback(
             return InspectionItemWritebackResponse(**cached_resp)
         if row_status == "in_progress":
             raise Conflict("Request already in progress")
-        if row_status == "failed":
-            return InspectionItemWritebackResponse(**cached_resp)
+        from services.idempotency import reject_failed_replay
+
+        reject_failed_replay(row_status)
 
     contract = build_writeback_contract(db, project_id, body.inspection_run_id)
 

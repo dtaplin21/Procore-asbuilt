@@ -142,8 +142,9 @@ def create_drawing_region(
             return DrawingRegionResponse(**cached_resp)
         if row_status == "in_progress":
             raise Conflict("Request already in progress")
-        if row_status == "failed" and cached_resp:
-            return DrawingRegionResponse(**cached_resp)
+        from services.idempotency import reject_failed_replay
+
+        reject_failed_replay(row_status)
 
     storage = StorageService(db)
     _ensure_master_drawing_in_project(storage, project_id, master_drawing_id)

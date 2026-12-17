@@ -12,7 +12,7 @@ from typing import List, Optional, cast
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from models.models import Finding
+from models.models import Finding, Project
 from observability.workflow_logging import log_finding_created
 
 
@@ -27,8 +27,9 @@ def create_finding(
     affected_items: Optional[List[str]] = None,
     drawing_id: Optional[int] = None,
     idempotency_key: Optional[str] = None,
+    source: str = "human",
 ) -> Finding:
-    """Create a Finding (used by inspection pipeline, etc.)."""
+    """Create a Finding. Model rows stay unconfirmed until a person accepts them."""
     del idempotency_key
     finding = Finding(
         project_id=project_id,
@@ -38,6 +39,7 @@ def create_finding(
         description=description,
         affected_items=affected_items or [],
         drawing_id=drawing_id,
+        source=source if source in ("human", "model", "procore") else "human",
     )
     db.add(finding)
     try:
@@ -62,11 +64,18 @@ def get_insights(
     *,
     limit: int = 50,
     offset: int = 0,
+    company_ids: Optional[List[int]] = None,
 ) -> tuple[List[Finding], int]:
     """List findings with pagination. Returns (items, total)."""
     query = db.query(Finding)
     if project_id is not None:
         query = query.filter(Finding.project_id == project_id)
+    if company_ids is not None:
+        if not company_ids:
+            return [], 0
+        query = query.join(Project, Finding.project_id == Project.id).filter(
+            Project.company_id.in_(company_ids)
+        )
     ordered = query.order_by(Finding.created_at.desc(), Finding.id.desc())
     total = ordered.count()
     items = ordered.limit(limit).offset(offset).all()
