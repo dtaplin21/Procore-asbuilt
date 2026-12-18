@@ -409,7 +409,7 @@ describe("ObjectsPage", () => {
     expect(screen.getByTestId("region-shape")).toHaveAttribute("data-region-state", "inspected");
   });
 
-  it("the 'Show inspectable areas' toggle reveals hidden regions as faint outlines", async () => {
+  it("does not show the removed inspectable-areas, manage-regions, or re-index controls", async () => {
     installDefaultFetchMock(fetchMock, {
       overlays: [],
       regionSummary: [makeSummaryEntry({ state: "hidden" })],
@@ -418,48 +418,10 @@ describe("ObjectsPage", () => {
     renderObjects(`/objects?projectId=${PROJECT_ID}&drawingId=${DRAWING_ID}`);
 
     await waitFor(() => expect(screen.getByText("Sheet A")).toBeInTheDocument());
+    expect(screen.queryByTestId("show-inspectable-areas-toggle")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("manage-regions-button")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("objects-reindex-button")).not.toBeInTheDocument();
     expect(screen.queryByTestId("region-shape")).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByTestId("show-inspectable-areas-toggle"));
-
-    await waitForDrawingCanvasReady();
-
-    await waitFor(() => expect(screen.getByTestId("region-shape")).toBeInTheDocument());
-    expect(screen.getByTestId("region-shape")).toHaveAttribute(
-      "data-region-state",
-      "setup_faint",
-    );
-  });
-
-  it("clicking 'Manage regions' switches to the region editor", async () => {
-    installDefaultFetchMock(fetchMock);
-
-    renderObjects(`/objects?projectId=${PROJECT_ID}&drawingId=${DRAWING_ID}`);
-
-    await waitFor(() => expect(screen.getByText("Sheet A")).toBeInTheDocument());
-    fireEvent.click(screen.getByTestId("manage-regions-button"));
-
-    expect(await screen.findByTestId("region-editor")).toBeInTheDocument();
-    expect(screen.queryByTestId("drawing-comparison-workspace")).not.toBeInTheDocument();
-  });
-
-  it("shows re-run master index and POSTs reindex", async () => {
-    installDefaultFetchMock(fetchMock);
-
-    renderObjects(`/objects?projectId=${PROJECT_ID}&drawingId=${DRAWING_ID}`);
-
-    const button = await screen.findByTestId("objects-reindex-button");
-    expect(button).toHaveTextContent("Re-run master index");
-
-    fireEvent.click(button);
-
-    await waitFor(() => {
-      expect(
-        fetchMock.mock.calls.some((call) =>
-          String(call[0]).includes("/reindex"),
-        ),
-      ).toBe(true);
-    });
   });
 
   it("clicking a region shape updates the ?region= URL param (PR5 click sync)", async () => {

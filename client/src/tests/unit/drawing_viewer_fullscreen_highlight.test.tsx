@@ -215,11 +215,25 @@ describe("DrawingViewer full-screen inspection highlighting flow", () => {
     expect(screen.queryByTestId("inspection-highlight-banner")).not.toBeInTheDocument();
   });
 
+  it("keeps highlighting locked until Full view is opened", () => {
+    renderViewer();
+
+    expect(screen.getByTestId("highlight-arm-button")).toBeDisabled();
+    expect(screen.getByTestId("highlight-color-green")).toBeDisabled();
+    expect(screen.getByTestId("touch-highlight-layer")).toHaveAttribute("data-armed", "false");
+
+    fireEvent.click(screen.getByRole("button", { name: "Full view" }));
+    expect(screen.getByTestId("highlight-arm-button")).not.toBeDisabled();
+    fireEvent.click(screen.getByTestId("highlight-color-green"));
+    expect(screen.getByTestId("touch-highlight-layer")).toHaveAttribute("data-armed", "true");
+  });
+
   it("shows an error inside the modal and preserves unsaved strokes if persistence fails", async () => {
     mockCreateMarkups.mockRejectedValue(new Error("Server unreachable"));
 
     renderViewer();
 
+    fireEvent.click(screen.getByRole("button", { name: "Full view" }));
     fireEvent.click(screen.getByTestId("highlight-color-green"));
     const layer = screen.getByTestId("touch-highlight-layer");
     drawOnLayer(layer, 20, 30, 160, 30);
@@ -271,6 +285,7 @@ describe("DrawingViewer full-screen inspection highlighting flow", () => {
       expect(screen.getByTestId("saved-highlight-77")).toBeInTheDocument();
     });
 
+    fireEvent.click(screen.getByRole("button", { name: "Full view" }));
     fireEvent.click(screen.getByTestId("highlight-erase-button"));
     const layer = screen.getByTestId("touch-highlight-layer");
     drawOnLayer(layer, 100, 50, 105, 50);
