@@ -33,6 +33,7 @@ from api.routes import (
     testing_master_perception,
 )
 from database import init_db
+from api.security import SessionAuthMiddleware
 from config import cors_allowed_origins, settings as app_settings
 import os
 import logging
@@ -49,13 +50,18 @@ tags_metadata = [
     {"name": "drawing-progress", "description": "Per-master drawing progress snapshot."},
 ]
 
+_docs = None if app_settings.app_env == "production" else "/docs"
 app = FastAPI(
     title="QC/QA AI Platform - Procore Integration",
     description="AI-powered Quality Control platform with Procore integration",
     version="1.0.0",
     openapi_tags=tags_metadata,
+    docs_url=_docs,
+    redoc_url=None if app_settings.app_env == "production" else "/redoc",
+    openapi_url=None if app_settings.app_env == "production" else "/openapi.json",
 )
 
+app.add_middleware(SessionAuthMiddleware)
 app.add_middleware(RequestResponseLoggingMiddleware)  # Add middleware
 
 logger = logging.getLogger("qcqa")
@@ -95,7 +101,8 @@ app.include_router(evidence_records.router)
 app.include_router(drawing_regions.router)
 app.include_router(drawing_progress.router)
 app.include_router(inspection_reviews.router)
-app.include_router(testing_master_perception.router)
+if app_settings.app_env != "production":
+    app.include_router(testing_master_perception.router)
 
 # Serve static files in production (if needed)
 # static_dir = os.path.join(os.path.dirname(__file__), "..", "dist", "public")
@@ -125,24 +132,8 @@ async def startup_event():
 
 @app.get("/health")
 async def health_check():
-    """Health check endpoint"""
-    from ai.pipelines.ocr_engine import tesseract_is_available
-    from config import document_ai_configured
-
-    return {
-        "status": "ok",
-        "service": "qc-qa-platform",
-        "openai_configured": bool(
-            app_settings.openai_api_key and str(app_settings.openai_api_key).strip()
-        ),
-        "openai_chat_model": app_settings.openai_chat_model,
-        "openai_vision_model": app_settings.openai_vision_model,
-        "ocr_backend": app_settings.ocr_backend,
-        "tesseract_available": tesseract_is_available(),
-        "document_ai_enabled": app_settings.document_ai_enabled,
-        "document_ai_evidence_enabled": app_settings.document_ai_evidence_enabled,
-        "document_ai_configured": document_ai_configured(app_settings),
-    }
+    """Health check endpoint. Does not report which models or keys are configured."""
+    return {"status": "ok", "service": "qc-qa-platform"}
 
 @app.get("/")
 async def root():

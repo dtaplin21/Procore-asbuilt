@@ -409,6 +409,20 @@ describe("ObjectsPage", () => {
     expect(screen.getByTestId("region-shape")).toHaveAttribute("data-region-state", "inspected");
   });
 
+  it("does not show the removed inspectable-areas, manage-regions, or re-index controls", async () => {
+    installDefaultFetchMock(fetchMock, {
+      overlays: [],
+      regionSummary: [makeSummaryEntry({ state: "hidden" })],
+    });
+
+    renderObjects(`/objects?projectId=${PROJECT_ID}&drawingId=${DRAWING_ID}`);
+
+    await waitFor(() => expect(screen.getByText("Sheet A")).toBeInTheDocument());
+    expect(screen.queryByTestId("show-inspectable-areas-toggle")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("manage-regions-button")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("objects-reindex-button")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("region-shape")).not.toBeInTheDocument();
+  });
 
   it("clicking a region shape updates the ?region= URL param (PR5 click sync)", async () => {
     installDefaultFetchMock(fetchMock, {

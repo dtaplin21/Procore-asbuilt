@@ -123,6 +123,24 @@ def get_file_path(storage_key: str) -> Path:
     return object_storage.ensure_local_cached(storage_key, p)
 
 
+def _path_is_under_storage_root(path: Path) -> bool:
+    """Absolute keys may only point inside the upload root or the evidence root."""
+    from services.evidence_file_storage import EVIDENCE_STORAGE_ROOT
+
+    roots = [BASE_UPLOAD_DIR, EVIDENCE_STORAGE_ROOT]
+    try:
+        resolved = path.resolve()
+    except OSError:
+        return False
+    for root in roots:
+        try:
+            resolved.relative_to(root.resolve())
+            return True
+        except ValueError:
+            continue
+    return False
+
+
 def resolve_stored_file_path(storage_key: str | None) -> Path | None:
     """Resolve a DB storage key to an on-disk path without raising.
 
@@ -134,7 +152,7 @@ def resolve_stored_file_path(storage_key: str | None) -> Path | None:
         return None
     candidate = Path(storage_key)
     if candidate.is_absolute():
-        return candidate if candidate.exists() else None
+        return candidate if _path_is_under_storage_root(candidate) and candidate.exists() else None
     try:
         path = get_file_path(storage_key)
     except AppError:

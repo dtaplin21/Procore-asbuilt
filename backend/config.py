@@ -122,6 +122,11 @@ class Settings(BaseSettings):
     redis_url: Optional[str] = None
     #: ``development`` | ``production`` — use ``production`` on Render. Gates dev-only DB TLS workarounds.
     app_env: str = Field(default="development", description="APP_ENV")
+    #: Application sign-in gate. false (beta default) lets anyone read project data.
+    #: AUTH_REQUIRED=true requires a session for this application. It does not require Procore.
+    auth_required: bool = Field(default=False, description="AUTH_REQUIRED")
+    #: Signs the session cookie and OAuth state. Set SESSION_SECRET in production.
+    session_secret: str = Field(default="dev-session-secret", description="SESSION_SECRET")
     #: DEV ONLY: skip Postgres server certificate verification (fixes some macOS/Python↔cloud DB TLS issues).
     #: Forced off when ``app_env`` is ``production``. Never enable on deployed API.
     database_ssl_insecure_dev: bool = Field(default=False, description="DATABASE_SSL_INSECURE_DEV")

@@ -126,9 +126,12 @@ class StorageService:
         *,
         limit: int = 50,
         offset: int = 0,
+        company_ids: Optional[List[int]] = None,
     ) -> tuple[List[Project], int]:
         """List projects with pagination. Returns (items, total)."""
-        return project_store.get_projects(self.db, company_id, limit=limit, offset=offset)
+        return project_store.get_projects(
+            self.db, company_id, limit=limit, offset=offset, company_ids=company_ids
+        )
 
     def get_project(self, project_id: int) -> Optional[Project]:
         return project_store.get_project(self.db, project_id)
@@ -481,6 +484,7 @@ class StorageService:
         affected_items: Optional[List[str]] = None,
         drawing_id: Optional[int] = None,
         idempotency_key: Optional[str] = None,
+        source: str = "human",
     ) -> Finding:
         """Create a Finding (used by inspection pipeline, etc.)."""
         return finding_store.create_finding(
@@ -493,6 +497,7 @@ class StorageService:
             affected_items=affected_items,
             drawing_id=drawing_id,
             idempotency_key=idempotency_key,
+            source=source,
         )
 
     # ------------------------------------------------------------------
@@ -713,9 +718,15 @@ class StorageService:
         notes: Optional[str] = None,
         *,
         idempotency_key: Optional[str] = None,
+        source: str = "human",
     ) -> InspectionResult:
         return inspection_run_store.create_inspection_result(
-            self.db, run_id, outcome, notes, idempotency_key=idempotency_key
+            self.db,
+            run_id,
+            outcome,
+            notes,
+            idempotency_key=idempotency_key,
+            source=source,
         )
 
     def create_drawing_overlay(
@@ -832,9 +843,12 @@ class StorageService:
         *,
         limit: int = 50,
         offset: int = 0,
+        company_ids: Optional[List[int]] = None,
     ) -> tuple[List[Finding], int]:
         """List AI findings/insights with pagination. Returns (items, total)."""
-        return finding_store.get_insights(self.db, project_id, limit=limit, offset=offset)
+        return finding_store.get_insights(
+            self.db, project_id, limit=limit, offset=offset, company_ids=company_ids
+        )
 
     def get_project_findings(
         self,

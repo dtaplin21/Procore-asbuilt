@@ -97,7 +97,9 @@ def _extract_and_persist_outcomes(
 
     storage = StorageService(db)
     run_id = cast(int, run.id)
-    result = storage.create_inspection_result(run_id, outcome, notes=notes or None)
+    result = storage.create_inspection_result(
+        run_id, outcome, notes=notes or None, source="model"
+    )
     return result
 
 

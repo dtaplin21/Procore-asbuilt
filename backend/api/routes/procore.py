@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from api.dependencies import get_db, get_idempotency_key
+from api.security import procore_actor
 from services.procore_client import ProcoreAPIClient
 from services.storage import StorageService
 from services.rfi_ingestion import ingest_rfis_for_project
@@ -22,7 +23,7 @@ router = APIRouter(prefix="/api/procore", tags=["procore"])
 
 @router.post("/sync")
 async def sync_procore(
-    user_id: str = Query(...),
+    user_id: str = Depends(procore_actor),
     project_id: Optional[str] = Query(None),
     idempotency_key: str = Depends(get_idempotency_key),
     db: Session = Depends(get_db),
@@ -47,8 +48,9 @@ async def sync_procore(
             return cached_resp
         if row_status == "in_progress":
             raise Conflict("Sync already in progress")
-        if row_status == "failed":
-            return cached_resp
+        from services.idempotency import reject_failed_replay
+
+        reject_failed_replay(row_status)
 
     conn = get_active_connection(db, user_id)
     if not conn:
@@ -89,7 +91,7 @@ async def sync_procore(
 @router.post("/projects/{project_id}/rfis/ingest", response_model=RfiIngestionResponse)
 async def ingest_project_rfis(
     project_id: int,
-    user_id: str = Query(...),
+    user_id: str = Depends(procore_actor),
     db: Session = Depends(get_db),
 ):
     storage = StorageService(db)

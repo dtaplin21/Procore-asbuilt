@@ -112,12 +112,14 @@ def create_inspection_result(
     notes: Optional[str] = None,
     *,
     idempotency_key: Optional[str] = None,
+    source: str = "human",
 ) -> InspectionResult:
     del idempotency_key
     result = InspectionResult(
         inspection_run_id=run_id,
         outcome=outcome,
         notes=notes,
+        source=source if source in ("human", "model", "procore") else "human",
     )
     db.add(result)
     try:

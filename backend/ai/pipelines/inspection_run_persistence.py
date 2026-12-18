@@ -80,6 +80,7 @@ def create_and_persist_finding(
         description=description,
         affected_items=affected_items,
         drawing_id=master_drawing_id,
+        source="model",
     )
     return finding
 

@@ -45,7 +45,12 @@ type ProcoreStatusResponse = {
 };
 
 const PROCORE_USER_ID_STORAGE_KEY = "procore_user_id";
-// The browser session is this id in localStorage, not a cookie, so an iframe reload on this origin keeps it.
+
+type ProcoreSessionResponse = {
+  connected: boolean;
+  procore_user_id?: string | null;
+  active_company_id?: number | null;
+};
 
 function RouteBoundary({ path, children }: { path: string; children: ReactNode }) {
   return <ErrorBoundary resetKey={path}>{children}</ErrorBoundary>;
@@ -186,33 +191,51 @@ function App() {
   }
 
   useEffect(() => {
-    // Prefer URL param (OAuth callback) then fall back to localStorage.
     const sp = new URLSearchParams(window.location.search);
-    const fromUrl = sp.get("user_id");
-    const fromStorage = window.localStorage.getItem(PROCORE_USER_ID_STORAGE_KEY);
-    const userId = (fromUrl || fromStorage || "").trim() || null;
+    const justConnected = sp.get("procore_connected") === "true";
 
-    if (userId) {
-      window.localStorage.setItem(PROCORE_USER_ID_STORAGE_KEY, userId);
-      setProcoreUserId(userId);
-      void loadProcoreStatus(userId);
-    } else {
-      setProcoreUserId(null);
-      setActiveCompanyId(null);
-      setProcoreConnection({
-        connected: false,
-        syncStatus: "idle",
-        projectsLinked: 0,
-        errorMessage: "Not connected to Procore",
-      });
-    }
+    void (async () => {
+      let userId: string | null = null;
+      try {
+        const session = await requestJson<ProcoreSessionResponse>("/api/procore/session");
+        if (session.connected && session.procore_user_id?.trim()) {
+          userId = session.procore_user_id.trim();
+          window.localStorage.setItem(PROCORE_USER_ID_STORAGE_KEY, userId);
+        } else {
+          window.localStorage.removeItem(PROCORE_USER_ID_STORAGE_KEY);
+        }
+      } catch {
+        userId = window.localStorage.getItem(PROCORE_USER_ID_STORAGE_KEY)?.trim() || null;
+      }
 
-    if (sp.get("procore_connected") === "true") {
-      void notifySignInDone({
-        userId: userId ?? "",
-        companyId: sp.get("company_id"),
-      });
-    }
+      if (userId) {
+        setProcoreUserId(userId);
+        try {
+          await loadProcoreStatus(userId);
+        } catch {
+          /* A later request surfaces an expired Procore connection. */
+        }
+      } else {
+        setProcoreUserId(null);
+        setActiveCompanyId(null);
+        setProcoreConnection({
+          connected: false,
+          syncStatus: "idle",
+          projectsLinked: 0,
+          errorMessage: "Not connected to Procore",
+        });
+      }
+
+      if (justConnected) {
+        await notifySignInDone({ userId: userId ?? "" });
+        sp.delete("procore_connected");
+        sp.delete("user_id");
+        sp.delete("company_id");
+        const next = sp.toString();
+        const path = window.location.pathname;
+        window.history.replaceState({}, "", next ? `${path}?${next}` : path);
+      }
+    })();
   }, []);
 
   const handleConnectProcore = () => {
@@ -230,21 +253,23 @@ function App() {
   };
 
   const handleDisconnectProcore = async () => {
-    if (!procoreUserId) return;
-
-    const qs = new URLSearchParams({ user_id: procoreUserId });
-    if (activeCompanyId) qs.set("company_id", String(activeCompanyId));
-    await apiRequest("POST", `/api/procore/disconnect?${qs.toString()}`);
-
-    window.localStorage.removeItem(PROCORE_USER_ID_STORAGE_KEY);
-    setProcoreUserId(null);
-    setActiveCompanyId(null);
-    setProcoreConnection({
-      connected: false,
-      syncStatus: "idle",
-      projectsLinked: 0,
-      errorMessage: "Not connected to Procore",
-    });
+    try {
+      if (procoreUserId) {
+        const qs = new URLSearchParams({ user_id: procoreUserId });
+        if (activeCompanyId) qs.set("company_id", String(activeCompanyId));
+        await apiRequest("POST", `/api/procore/disconnect?${qs.toString()}`);
+      }
+    } finally {
+      window.localStorage.removeItem(PROCORE_USER_ID_STORAGE_KEY);
+      setProcoreUserId(null);
+      setActiveCompanyId(null);
+      setProcoreConnection({
+        connected: false,
+        syncStatus: "idle",
+        projectsLinked: 0,
+        errorMessage: "Not connected to Procore",
+      });
+    }
   };
 
   const handleProcoreSync = async () => {

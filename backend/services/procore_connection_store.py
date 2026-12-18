@@ -8,6 +8,7 @@ from typing import Optional, cast
 from sqlalchemy.orm import Session
 
 from models.models import ProcoreConnection
+from services.token_cipher import reveal_token, seal_token
 
 
 def get_active_connection(db: Session, procore_user_id: str) -> Optional[ProcoreConnection]:
@@ -92,8 +93,8 @@ def upsert_connection(
         conn = ProcoreConnection(
             company_id=company_id,
             procore_user_id=procore_user_id,
-            access_token=access_token,
-            refresh_token=refresh_token,
+            access_token=seal_token(access_token),
+            refresh_token=seal_token(refresh_token),
             token_expires_at=token_expires_at,
             token_type=token_type or "Bearer",
             scope=scope,
@@ -103,8 +104,8 @@ def upsert_connection(
         db.add(conn)
         db.flush()
     else:
-        setattr(conn, "access_token", access_token)
-        setattr(conn, "refresh_token", refresh_token)
+        setattr(conn, "access_token", seal_token(access_token))
+        setattr(conn, "refresh_token", seal_token(refresh_token))
         setattr(conn, "token_expires_at", token_expires_at)
         setattr(conn, "token_type", token_type or conn.token_type or "Bearer")
         if scope is not None:

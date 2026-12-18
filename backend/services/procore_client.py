@@ -86,7 +86,9 @@ class ProcoreAPIClient:
             new_payload = await oauth.refresh_token(self.user_id)
             return str(new_payload["access_token"])
         
-        return cast(str, conn.access_token)
+        from services.token_cipher import reveal_token
+
+        return reveal_token(cast(str, conn.access_token))
     
     async def _request(
         self,
