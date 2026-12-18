@@ -69,3 +69,47 @@ def test_batch_extract_skips_api_when_cache_has_json(tmp_path: Path, monkeypatch
     assert len(result.words) == 1
     upload_mock.assert_not_called()
     start_mock.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("filename", "expected_mime"),
+    [
+        ("sheet.pdf", "application/pdf"),
+        ("Screenshot 2025-04-22 at 9.41.31 AM.png", "image/png"),
+        ("photo.JPG", "image/jpeg"),
+        ("scan.tiff", "image/tiff"),
+    ],
+)
+def test_batch_extract_sends_real_mime_type(
+    tmp_path: Path, filename: str, expected_mime: str
+) -> None:
+    from ai.pipelines.document_ai_batch import batch_extract_words_from_pdf
+
+    source = tmp_path / filename
+    source.write_bytes(b"data")
+
+    with (
+        patch("ai.pipelines.document_ai_batch.list_output_json_blobs", return_value=[]),
+        patch("ai.pipelines.document_ai_batch.words_from_output_blobs", return_value=[]),
+        patch(
+            "ai.pipelines.document_ai_batch.cached_output_prefix",
+            return_value="gs://bucket/out/",
+        ),
+        patch(
+            "ai.pipelines.document_ai_batch.upload_pdf",
+            return_value="gs://bucket/in/file",
+        ) as upload_mock,
+        patch("ai.pipelines.document_ai_batch.start_batch_process") as start_mock,
+        patch("ai.pipelines.document_ai_batch.wait_for_batch_operation"),
+    ):
+        batch_extract_words_from_pdf(source, drawing_id=1, content_hash="h")
+
+    assert upload_mock.call_args.kwargs["content_type"] == expected_mime
+    assert start_mock.call_args.kwargs["mime_type"] == expected_mime
+
+
+def test_document_ai_mime_type_rejects_unknown_extension() -> None:
+    from ai.pipelines.document_ai_batch import document_ai_mime_type
+
+    with pytest.raises(ValueError):
+        document_ai_mime_type("notes.docx")

@@ -39,8 +39,9 @@ def upload_pdf(
     *,
     bucket_name: str | None = None,
     object_name: str | None = None,
+    content_type: str = "application/pdf",
 ) -> str:
-    """Upload a PDF and return its ``gs://`` URI."""
+    """Upload a PDF or image and return its ``gs://`` URI."""
     bucket_name = bucket_name or settings.document_ai_gcs_input_bucket
     if not bucket_name:
         raise ValueError("DOCUMENT_AI_GCS_INPUT_BUCKET is not set")
@@ -53,7 +54,7 @@ def upload_pdf(
     client = _storage_client()
     bucket = client.bucket(bucket_name)
     blob = bucket.blob(blob_name)
-    blob.upload_from_filename(str(path), content_type="application/pdf")
+    blob.upload_from_filename(str(path), content_type=content_type)
     return gcs_uri(bucket_name, blob_name)
 
 

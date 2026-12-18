@@ -28,6 +28,28 @@ from services.document_ai_storage import (
 logger = logging.getLogger(__name__)
 
 
+_DOCUMENT_AI_MIME_TYPES = {
+    ".pdf": "application/pdf",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".tif": "image/tiff",
+    ".tiff": "image/tiff",
+    ".gif": "image/gif",
+    ".bmp": "image/bmp",
+    ".webp": "image/webp",
+}
+
+
+def document_ai_mime_type(file_path: str | Path) -> str:
+    """MIME type Document AI must be told for this file; a mismatch fails the whole batch."""
+    suffix = Path(file_path).suffix.lower()
+    mime_type = _DOCUMENT_AI_MIME_TYPES.get(suffix)
+    if mime_type is None:
+        raise ValueError(f"Document AI does not support file type {suffix!r}")
+    return mime_type
+
+
 def pdf_page_count_for_document_ai(
     file_path: str | Path,
     *,
@@ -200,8 +222,13 @@ def batch_extract_words_from_pdf(
             cache_hit=True,
         )
 
-    input_uri = upload_pdf(path)
-    operation = start_batch_process(input_gcs_uri=input_uri, output_gcs_prefix=out_prefix)
+    mime_type = document_ai_mime_type(path)
+    input_uri = upload_pdf(path, content_type=mime_type)
+    operation = start_batch_process(
+        input_gcs_uri=input_uri,
+        output_gcs_prefix=out_prefix,
+        mime_type=mime_type,
+    )
     if on_batch_started is not None:
         op_name = getattr(operation, "operation", None)
         op_name_str = getattr(op_name, "name", None) if op_name is not None else None
