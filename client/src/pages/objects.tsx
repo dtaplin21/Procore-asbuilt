@@ -38,7 +38,6 @@ import { DrawingCatalogSelect } from "@/components/drawings/drawing_catalog_sele
 import { DeleteDrawingDialog } from "@/components/drawings/DeleteDrawingDialog";
 import { UploadDrawingModal } from "@/components/drawing-workspace/UploadDrawingModal";
 import InspectionRunsPanel from "@/components/drawing-workspace/inspection_runs_panel";
-import { ProcoreWritebackPanel } from "@/components/ProcoreWritebackPanel";
 import type {
   DrawingObject,
   DrawingOverlay,
@@ -634,15 +633,6 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
         </div>
       )}
 
-      {selectedProjectId ? (
-        <ProcoreWritebackPanel
-          projectId={selectedProjectId}
-          procoreUserId={procoreUserId ?? null}
-          projectName={activeProjectName}
-          masterDrawingId={selectedMasterDrawingId}
-        />
-      ) : null}
-
       {/* Filters */}
       <Card>
         <CardContent className="p-4">
@@ -783,31 +773,62 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
         )
       ) : (
         <Card>
-          <CardContent className="text-center py-12 text-muted-foreground">
+          <CardContent className="text-center py-12 text-muted-foreground" data-testid="objects-empty-state">
             <Layers className="w-12 h-12 mx-auto mb-4 opacity-50" />
-            <p className="text-lg font-medium">No objects found</p>
+            <p className="text-lg font-medium">
+              {statusFilter !== "all"
+                ? `No items with status "${statusConfig[statusFilter as ObjectStatus]?.label ?? statusFilter}"`
+                : "No objects found"}
+            </p>
             <p className="text-sm">
-              {searchQuery || statusFilter !== "all" 
-                ? "Try adjusting your search or filters" 
+              {searchQuery || statusFilter !== "all"
+                ? "Try adjusting your search or selecting another status"
                 : "Upload a drawing for AI to recognize objects"}
             </p>
           </CardContent>
         </Card>
       )}
 
-      {/* Status Legend */}
+      {/* Status Legend (clickable quick filters) */}
       <Card>
         <CardHeader className="pb-3">
           <CardTitle className="text-sm font-medium">Status Legend</CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="flex flex-wrap gap-4">
-            {Object.entries(statusConfig).map(([key, config]) => (
-              <div key={key} className="flex items-center gap-2">
-                <div className={`w-3 h-3 rounded-full ${config.color}`} />
-                <span className="text-sm text-muted-foreground">{config.label}</span>
-              </div>
-            ))}
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by status">
+            <button
+              type="button"
+              data-testid="status-legend-all"
+              aria-pressed={statusFilter === "all"}
+              onClick={() => setStatusFilter("all")}
+              className={`flex items-center gap-2 rounded-full border px-3 py-1 text-sm transition ${
+                statusFilter === "all"
+                  ? "border-primary bg-primary/10 font-medium text-foreground"
+                  : "border-border text-muted-foreground hover:bg-muted"
+              }`}
+            >
+              All Statuses
+            </button>
+            {Object.entries(statusConfig).map(([key, config]) => {
+              const active = statusFilter === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  data-testid={`status-legend-${key}`}
+                  aria-pressed={active}
+                  onClick={() => setStatusFilter(active ? "all" : key)}
+                  className={`flex items-center gap-2 rounded-full border px-3 py-1 text-sm transition ${
+                    active
+                      ? "border-primary bg-primary/10 font-medium text-foreground"
+                      : "border-border text-muted-foreground hover:bg-muted"
+                  }`}
+                >
+                  <span className={`w-3 h-3 rounded-full ${config.color}`} />
+                  <span>{config.label}</span>
+                </button>
+              );
+            })}
           </div>
         </CardContent>
       </Card>
