@@ -1,8 +1,8 @@
 /**
  * client/src/tests/unit/objects_page.test.tsx
  *
- * PR4/PR5 Objects page integration: overlay fetch scoping, region summary
- * rendering, inspectable-areas toggle, region editor, and ?region= URL sync.
+ * Objects page integration: overlay fetch scoping, region summary
+ * rendering, and ?region= URL sync.
  */
 
 import { beforeAll, beforeEach, afterEach, describe, expect, it, vi } from "vitest";
