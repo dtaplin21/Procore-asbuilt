@@ -14,7 +14,19 @@ from services.idempotency import reject_failed_replay
 from services.token_cipher import reveal_token, seal_token
 
 
-def test_production_api_requires_a_session() -> None:
+def test_open_gate_lets_anyone_list_projects() -> None:
+    previous_auth = settings.auth_required
+    settings.auth_required = False
+    try:
+        client = TestClient(app)
+        response = client.get("/api/projects")
+        assert response.status_code == 200
+        assert "items" in response.json()
+    finally:
+        settings.auth_required = previous_auth
+
+
+def test_closed_gate_requires_a_session() -> None:
     previous_auth = settings.auth_required
     previous_env = settings.app_env
     settings.auth_required = True
@@ -119,6 +131,7 @@ def test_session_remembers_the_signed_in_procore_user(
     from api.security import COOKIE_NAME, dump_session
     from models.models import ProcoreConnection
 
+    procore_user_id = uuid.uuid4().hex[:12]
     user = User(email=f"persist-{uuid.uuid4().hex[:8]}@example.com")
     db_session.add(user)
     db_session.flush()
@@ -128,7 +141,7 @@ def test_session_remembers_the_signed_in_procore_user(
             access_token="access",
             refresh_token="refresh",
             token_expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
-            procore_user_id="4242",
+            procore_user_id=procore_user_id,
             is_active=True,
         )
     )
@@ -142,13 +155,13 @@ def test_session_remembers_the_signed_in_procore_user(
         client = TestClient(app)
         client.cookies.set(
             COOKIE_NAME,
-            dump_session({"uid": int(user.id), "procore_user_id": "4242"}),
+            dump_session({"uid": int(user.id), "procore_user_id": procore_user_id}),
         )
         remembered = client.get("/api/procore/session")
         assert remembered.status_code == 200
         body = remembered.json()
         assert body["connected"] is True
-        assert body["procore_user_id"] == "4242"
+        assert body["procore_user_id"] == procore_user_id
         assert body["active_company_id"] == int(company.id)
 
         anonymous = TestClient(app)

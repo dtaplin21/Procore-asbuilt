@@ -122,8 +122,9 @@ class Settings(BaseSettings):
     redis_url: Optional[str] = None
     #: ``development`` | ``production`` — use ``production`` on Render. Gates dev-only DB TLS workarounds.
     app_env: str = Field(default="development", description="APP_ENV")
-    #: When true, /api requires a signed session. Production always turns this on.
-    auth_required: bool = Field(default=True, description="AUTH_REQUIRED")
+    #: Application sign-in gate. false (beta default) lets anyone read project data.
+    #: AUTH_REQUIRED=true requires a session for this application. It does not require Procore.
+    auth_required: bool = Field(default=False, description="AUTH_REQUIRED")
     #: Signs the session cookie and OAuth state. Set SESSION_SECRET in production.
     session_secret: str = Field(default="dev-session-secret", description="SESSION_SECRET")
     #: DEV ONLY: skip Postgres server certificate verification (fixes some macOS/Python↔cloud DB TLS issues).
@@ -423,12 +424,6 @@ class Settings(BaseSettings):
         if isinstance(v, str):
             return v.strip().lower()
         return v
-
-    @model_validator(mode="after")
-    def _production_requires_session(self) -> "Settings":
-        if self.app_env == "production":
-            object.__setattr__(self, "auth_required", True)
-        return self
 
     @model_validator(mode="after")
     def _never_insecure_db_ssl_in_production(self) -> "Settings":
