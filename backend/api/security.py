@@ -1,8 +1,9 @@
-"""Signed session, company membership, and the API gate.
+"""Signed session for this application, company membership, and the API gate.
 
-Production requires the session cookie. Development without a cookie acts as
-the local user so the desktop app can keep working. Tests set
-``settings.auth_required`` false and skip the gate.
+``AUTH_REQUIRED`` is the switch for this application. When it is false, anyone
+can read project data. When it is true, a missing session for this application
+is rejected. Procore is a separate, optional connection and is never required
+to view data. Development with the switch on and no cookie acts as the local user.
 """
 
 from __future__ import annotations
@@ -108,20 +109,16 @@ def procore_actor(request: Request, user_id: str | None = Query(None)) -> str:
 
 
 def bound_procore_user_id(request: Request, user_id: str | None = None) -> str:
-    """Use the signed-in Procore user when auth is on. Tests may pass user_id."""
+    """Procore calls use a linked Procore account. The application gate does not require one."""
     from errors import ProcoreNotConnected
 
     session = getattr(request.state, "auth_session", None) or {}
     bound = session.get("procore_user_id") if isinstance(session, dict) else None
-    if settings.auth_required:
-        if not bound:
-            raise ProcoreNotConnected(message="Connect Procore to continue.")
-        return str(bound)
-    if user_id:
-        return str(user_id)
     if bound:
         return str(bound)
-    raise ProcoreNotConnected(message="Connect Procore to continue.")
+    if user_id and not settings.auth_required:
+        return str(user_id)
+    raise ProcoreNotConnected(message="Connect Procore to use this Procore action.")
 
 
 def scope_is_https(scope: Scope) -> bool:
@@ -283,8 +280,33 @@ class SessionAuthMiddleware:
     def __init__(self, app: ASGIApp):
         self.app = app
 
+    async def _attach_existing_session(self, scope: Scope) -> None:
+        """Remember a cookie when the gate is open. A missing cookie stays anonymous."""
+        token = read_cookie(scope)
+        if not token:
+            return
+        payload = load_session(token)
+        if not payload:
+            return
+        from database import SessionLocal
+
+        db = SessionLocal()
+        try:
+            user = _user_for_session(db, payload)
+            if user is None:
+                return
+            state = scope.setdefault("state", {})
+            state["user"] = {"id": int(user.id), "email": user.email}
+            state["auth_session"] = payload
+        finally:
+            db.close()
+
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http" or not settings.auth_required:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        if not settings.auth_required:
+            await self._attach_existing_session(scope)
             await self.app(scope, receive, send)
             return
 
@@ -306,7 +328,7 @@ class SessionAuthMiddleware:
                     set_cookie = session_cookie_header(payload, secure=scope_is_https(scope))
             user = _user_for_session(db, payload) if payload else None
             if user is None and path not in OPTIONAL_AUTH_PATHS:
-                response = _json_error(401, "UNAUTHENTICATED", "Please sign in.")
+                response = _json_error(401, "UNAUTHENTICATED", "Please sign in to this application.")
                 await response(scope, receive, send)
                 return
 
