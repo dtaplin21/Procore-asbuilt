@@ -48,6 +48,7 @@ function HighlighterPath({
   selected?: boolean;
   onSelect?: () => void;
 }) {
+  const tapStart = useRef<{ x: number; y: number } | null>(null);
   if (stroke.points.length < 2) return null;
   const baseWidth = stroke.strokeWidth ?? defaultStrokeWidth;
   return (
@@ -74,6 +75,21 @@ function HighlighterPath({
         selectable
           ? (event) => {
               event.stopPropagation();
+              tapStart.current = { x: event.clientX, y: event.clientY };
+            }
+          : undefined
+      }
+      onPointerUp={
+        selectable && onSelect
+          ? (event) => {
+              if (event.pointerType !== "touch" && event.pointerType !== "pen") return;
+              const start = tapStart.current;
+              tapStart.current = null;
+              if (!start) return;
+              if (Math.hypot(event.clientX - start.x, event.clientY - start.y) <= 12) {
+                event.stopPropagation();
+                onSelect();
+              }
             }
           : undefined
       }

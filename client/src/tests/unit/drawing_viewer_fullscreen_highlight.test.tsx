@@ -202,6 +202,8 @@ describe("DrawingViewer full-screen inspection highlighting flow", () => {
     // Tapping the saved highlight opens the info banner inside full screen with its metadata
     fireEvent.click(screen.getByTestId("saved-highlight-99"));
     const banner = within(frame).getByTestId("inspection-highlight-banner");
+    expect(banner).toHaveAttribute("data-variant", "card");
+    expect(within(frame).getByTestId("pan-zoom-overlay")).toContainElement(banner);
     expect(within(banner).getByTestId("highlight-banner-inspection-number")).toHaveTextContent(
       "Inspection #INS-500",
     );

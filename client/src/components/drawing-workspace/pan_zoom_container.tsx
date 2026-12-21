@@ -39,7 +39,11 @@ type Props = {
   fillViewport?: boolean;
   /** Optional toolbar rendered inside the frame so it stays visible in full screen mode. */
   toolbar?: ReactNode;
+  /** Floats above the sheet; it does not pan or zoom with the drawing. */
+  overlay?: ReactNode;
 };
+
+const stopPanZoom = (event: { stopPropagation: () => void }) => event.stopPropagation();
 
 function clamp(value: number, min: number, max: number) {
   return Math.max(min, Math.min(max, value));
@@ -68,6 +72,7 @@ export default function PanZoomContainer({
   onFullScreenChange,
   fillViewport = false,
   toolbar,
+  overlay,
 }: Props) {
   const [uncontrolledFullScreen, setUncontrolledFullScreen] = useState(false);
   const fullScreen = fullScreenProp ?? uncontrolledFullScreen;
@@ -387,8 +392,16 @@ export default function PanZoomContainer({
     <div
       className={
         fullScreen
-          ? "fixed inset-0 z-[80] flex h-screen w-screen flex-col bg-white"
+          ? "fixed inset-0 z-[80] flex h-[100dvh] w-screen flex-col bg-white"
           : "flex min-h-0 w-full flex-1 flex-col"
+      }
+      style={
+        fullScreen
+          ? {
+              paddingTop: "env(safe-area-inset-top)",
+              paddingBottom: "env(safe-area-inset-bottom)",
+            }
+          : undefined
       }
       data-testid="pan-zoom-frame"
       data-fullscreen={fullScreen ? "true" : "false"}
@@ -418,6 +431,7 @@ export default function PanZoomContainer({
 
       {toolbar ? <div className="shrink-0">{toolbar}</div> : null}
 
+      <div className="relative flex min-h-0 flex-1 flex-col">
       <div
         ref={containerRef}
         className={`relative flex-1 overflow-hidden bg-muted/40 touch-none ${
@@ -444,6 +458,23 @@ export default function PanZoomContainer({
         >
           {children}
         </div>
+      </div>
+      {overlay ? (
+        <div
+          className="pointer-events-none absolute inset-0 z-30 p-3"
+          data-testid="pan-zoom-overlay"
+        >
+          <div
+            className="pointer-events-auto ml-auto flex max-h-full w-full max-w-md flex-col"
+            onPointerDown={stopPanZoom}
+            onPointerMove={stopPanZoom}
+            onPointerUp={stopPanZoom}
+            onWheel={stopPanZoom}
+          >
+            {overlay}
+          </div>
+        </div>
+      ) : null}
       </div>
     </div>
   );

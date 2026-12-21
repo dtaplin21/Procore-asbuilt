@@ -25,6 +25,8 @@ export interface InspectionHighlightBannerProps {
   procoreSyncError?: string | null;
   onSyncProcore?: () => void;
   onClose: () => void;
+  /** `card` floats over the drawing; `banner` spans the top of the viewer. */
+  variant?: "banner" | "card";
 }
 
 export function InspectionHighlightBanner({
@@ -36,6 +38,7 @@ export function InspectionHighlightBanner({
   procoreSyncError = null,
   onSyncProcore,
   onClose,
+  variant = "banner",
 }: InspectionHighlightBannerProps) {
   const parsed = parseInspectionHighlightLabel(markup.label);
   const status = markup.status ?? null;
@@ -50,7 +53,12 @@ export function InspectionHighlightBanner({
       role="region"
       aria-label="Inspection highlight details"
       data-testid="inspection-highlight-banner"
-      className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 bg-slate-50 px-4 py-3 text-sm shadow-sm"
+      data-variant={variant}
+      className={
+        variant === "card"
+          ? "flex max-h-full items-start justify-between gap-3 overflow-y-auto rounded-xl border border-slate-200 bg-white/95 px-4 py-3 text-sm shadow-xl backdrop-blur"
+          : "flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 bg-slate-50 px-4 py-3 text-sm shadow-sm"
+      }
     >
       <div className="flex min-w-0 flex-1 items-start gap-3">
         <span

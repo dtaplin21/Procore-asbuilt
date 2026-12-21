@@ -644,6 +644,31 @@ export default function DrawingViewer({
 
   const activeHighlightError = eraseError ?? (markupError ? getErrorMessage(markupError, "Could not load markups.") : null);
 
+  const renderHighlightDetails = (variant: "banner" | "card") =>
+    selectedHighlightMarkup ? (
+      <InspectionHighlightBanner
+        variant={variant}
+        markup={selectedHighlightMarkup}
+        procoreLink={selectedHighlightProcoreLink}
+        discrepancies={selectedHighlightDiscrepancies}
+        onDismissDiscrepancy={(id) => {
+          void handleDismissDiscrepancy(id);
+        }}
+        syncingProcore={syncingProcore}
+        procoreSyncError={procoreSyncError}
+        onSyncProcore={() => {
+          void handleSyncProcore();
+        }}
+        onClose={() => {
+          setSelectedHighlightId(null);
+          setProcoreSyncError(null);
+        }}
+      />
+    ) : null;
+
+  const highlightCardOverlay =
+    touchInspection && !legacyPdfEmbed ? renderHighlightDetails("card") : null;
+
   const touchToolbar =
     touchInspection && !legacyPdfEmbed ? (
       <>
@@ -682,25 +707,6 @@ export default function DrawingViewer({
             setSaveModalOpen(true);
           }}
         />
-        {selectedHighlightMarkup ? (
-          <InspectionHighlightBanner
-            markup={selectedHighlightMarkup}
-            procoreLink={selectedHighlightProcoreLink}
-            discrepancies={selectedHighlightDiscrepancies}
-            onDismissDiscrepancy={(id) => {
-              void handleDismissDiscrepancy(id);
-            }}
-            syncingProcore={syncingProcore}
-            procoreSyncError={procoreSyncError}
-            onSyncProcore={() => {
-              void handleSyncProcore();
-            }}
-            onClose={() => {
-              setSelectedHighlightId(null);
-              setProcoreSyncError(null);
-            }}
-          />
-        ) : null}
         {missingAsBuiltDiscrepancies.length > 0 ? (
           <div
             data-testid="missing-asbuilt-alerts"
@@ -779,6 +785,7 @@ export default function DrawingViewer({
           fullScreen={fullScreen}
           onFullScreenChange={setFullScreen}
           toolbar={touchToolbar}
+          overlay={highlightCardOverlay}
         >
           <div
             ref={layoutRef}
