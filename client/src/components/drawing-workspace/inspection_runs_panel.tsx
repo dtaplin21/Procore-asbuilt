@@ -10,6 +10,7 @@ import type {
 import InspectionRunRow from "@/components/drawing-workspace/inspection_run_row";
 import InspectionRunProgressPanel from "@/components/drawing-workspace/inspection_run_progress_panel";
 import { MatchAlertBanner } from "@/components/drawing-workspace/match_alert_banner";
+import { FileRenameConfirm } from "@/components/uploads/FileRenameConfirm";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -69,6 +70,7 @@ export default function InspectionRunsPanel({
   const queryClient = useQueryClient();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [selectedEvidenceId, setSelectedEvidenceId] = useState<number | null>(null);
+  const [pendingEvidenceFile, setPendingEvidenceFile] = useState<File | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
 
   const { data: runsData, isLoading: runsLoading, isError: runsError, error: runsErrorDetail } =
@@ -229,6 +231,20 @@ export default function InspectionRunsPanel({
     }
 
     setUploadError(null);
+    setPendingEvidenceFile(file);
+  };
+
+  const handleConfirmEvidenceUpload = (file: File) => {
+    if (hasActiveRun) {
+      toast({
+        title: "Upload blocked",
+        description: "Wait for the current inspection to finish before uploading.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    setUploadError(null);
     void (async () => {
       try {
         const runId = await ensureRunForUpload();
@@ -238,6 +254,7 @@ export default function InspectionRunsPanel({
           masterDrawingId,
         });
 
+        setPendingEvidenceFile(null);
         onSelectRun?.(runId);
 
         toast({
@@ -381,8 +398,27 @@ export default function InspectionRunsPanel({
           data-testid="inspection-run-evidence-upload"
           className="w-full rounded-md border border-primary bg-background px-3 py-2 text-sm font-medium text-primary hover:bg-primary-soft disabled:opacity-60"
         >
-          {uploadBusy ? "Uploading evidence…" : "Upload inspection evidence…"}
+          {uploadBusy
+            ? "Uploading evidence…"
+            : pendingEvidenceFile
+              ? "Choose a different file…"
+              : "Upload inspection evidence…"}
         </button>
+        {pendingEvidenceFile ? (
+          <FileRenameConfirm
+            file={pendingEvidenceFile}
+            uploading={uploadBusy}
+            disabled={hasActiveRun}
+            submitLabel="Upload evidence"
+            uploadingLabel="Uploading evidence…"
+            onConfirm={handleConfirmEvidenceUpload}
+            onCancel={() => {
+              setPendingEvidenceFile(null);
+              setUploadError(null);
+            }}
+            testIdPrefix="inspection-run-evidence-rename"
+          />
+        ) : null}
         <p className="text-xs text-muted-foreground">
           Maps the document onto this sheet via the inspection pipeline. Select a run first to
           add another upload to it, or leave unselected to start a new run.

@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Loader2, Upload } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { FileRenameConfirm } from "@/components/uploads/FileRenameConfirm";
 import { useCanonicalMasterDrawing } from "@/hooks/use_canonical_master_drawing";
 import { toast } from "@/hooks/use-toast";
 import { getErrorMessage } from "@/lib/errors";
@@ -33,6 +34,7 @@ export default function InspectionUploadForm({
 }: InspectionUploadFormProps) {
   const queryClient = useQueryClient();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [pendingFile, setPendingFile] = useState<File | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [indexPendingMessage, setIndexPendingMessage] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -67,6 +69,14 @@ export default function InspectionUploadForm({
 
     setUploadError(null);
     setIndexPendingMessage(null);
+    setPendingFile(file);
+  };
+
+  const handleConfirmUpload = (file: File) => {
+    if (!resolvedMasterDrawingId) return;
+
+    setUploadError(null);
+    setIndexPendingMessage(null);
     setUploading(true);
 
     void (async () => {
@@ -89,6 +99,8 @@ export default function InspectionUploadForm({
           projectId,
           Number(resolvedMasterDrawingId),
         );
+
+        setPendingFile(null);
 
         toast({
           title: "Inspection uploaded",
@@ -195,11 +207,29 @@ export default function InspectionUploadForm({
           ) : (
             <>
               <Upload className="mr-2 h-4 w-4" />
-              Upload inspection
+              {pendingFile ? "Choose a different file" : "Upload inspection"}
             </>
           )}
         </Button>
       </div>
+
+      {pendingFile ? (
+        <div className="sm:col-span-2">
+          <FileRenameConfirm
+            file={pendingFile}
+            uploading={uploading}
+            disabled={uploadDisabled}
+            submitLabel="Upload inspection"
+            uploadingLabel="Processing…"
+            onConfirm={handleConfirmUpload}
+            onCancel={() => {
+              setPendingFile(null);
+              setUploadError(null);
+            }}
+            testIdPrefix="inspection-upload-rename"
+          />
+        </div>
+      ) : null}
     </div>
   );
 }

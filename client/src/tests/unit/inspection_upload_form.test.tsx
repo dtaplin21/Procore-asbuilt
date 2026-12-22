@@ -93,6 +93,7 @@ describe("InspectionUploadForm", () => {
     const file = new File(["pdf"], "inspection.pdf", { type: "application/pdf" });
     const input = screen.getByTestId("inspection-upload-file-input") as HTMLInputElement;
     fireEvent.change(input, { target: { files: [file] } });
+    fireEvent.click(screen.getByTestId("inspection-upload-rename-confirm"));
 
     await waitFor(() => {
       expect(createInspectionRunMock).toHaveBeenCalledWith({
@@ -145,6 +146,7 @@ describe("InspectionUploadForm", () => {
     const file = new File(["pdf"], "inspection.pdf", { type: "application/pdf" });
     const input = screen.getByTestId("inspection-upload-file-input") as HTMLInputElement;
     fireEvent.change(input, { target: { files: [file] } });
+    fireEvent.click(screen.getByTestId("inspection-upload-rename-confirm"));
 
     await waitFor(() => {
       expect(

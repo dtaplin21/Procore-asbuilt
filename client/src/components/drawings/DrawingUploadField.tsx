@@ -1,6 +1,7 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { DrawingResponse } from "@shared/schema";
 import { useUploadProjectDrawing } from "@/hooks/use_upload_project_drawing";
+import { FileRenameConfirm } from "@/components/uploads/FileRenameConfirm";
 
 export type DrawingUploadFieldProps = {
   projectId: number;
@@ -30,6 +31,7 @@ export default function DrawingUploadField({
 }: DrawingUploadFieldProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const prevProjectIdRef = useRef<number | null>(null);
+  const [pendingFile, setPendingFile] = useState<File | null>(null);
   const { uploading, uploadError, uploadDrawing, reset } = useUploadProjectDrawing();
 
   const clearFileInput = () => {
@@ -39,6 +41,7 @@ export default function DrawingUploadField({
 
   useEffect(() => {
     if (!isActive) {
+      setPendingFile(null);
       reset();
       clearFileInput();
     }
@@ -51,6 +54,7 @@ export default function DrawingUploadField({
     }
     if (prevProjectIdRef.current !== projectId) {
       prevProjectIdRef.current = projectId;
+      setPendingFile(null);
       reset();
       clearFileInput();
     }
@@ -68,12 +72,17 @@ export default function DrawingUploadField({
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file || !(file instanceof File)) return;
-    // New selection: clear stale error/spinner state before this attempt
+    reset();
+    setPendingFile(file);
+  };
+
+  const handleConfirmUpload = (file: File) => {
     reset();
     void (async () => {
       try {
         const drawing = await uploadDrawing(projectId, file);
         await Promise.resolve(onUploaded(drawing));
+        setPendingFile(null);
         reset();
         clearFileInput();
       } catch {
@@ -102,8 +111,22 @@ export default function DrawingUploadField({
         disabled={controlsDisabled}
         className="rounded-md border border-border bg-background px-4 py-2 text-sm font-medium text-foreground hover:bg-muted disabled:opacity-60"
       >
-        {uploading ? "Uploading…" : "Choose file…"}
+        {uploading ? "Uploading…" : pendingFile ? "Choose a different file…" : "Choose file…"}
       </button>
+      {pendingFile ? (
+        <FileRenameConfirm
+          file={pendingFile}
+          uploading={uploading}
+          disabled={disabled}
+          submitLabel="Upload drawing"
+          onConfirm={handleConfirmUpload}
+          onCancel={() => {
+            setPendingFile(null);
+            reset();
+          }}
+          testIdPrefix="drawing-field-rename"
+        />
+      ) : null}
       <p className="text-xs text-muted-foreground">{description}</p>
       {uploadError ? (
         <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">

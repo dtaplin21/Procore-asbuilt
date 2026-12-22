@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import type { DrawingResponse } from "@shared/schema";
 import { useUploadProjectDrawing } from "@/hooks/use_upload_project_drawing";
+import { FileRenameConfirm } from "@/components/uploads/FileRenameConfirm";
 
 export type DrawingUploadProps = {
   projectId: number;
@@ -43,13 +44,16 @@ export function DrawingUpload({
     onUploadingChange?.(uploading);
   }, [uploading, onUploadingChange]);
 
-  async function handleFileSelected(event: ChangeEvent<HTMLInputElement>) {
+  function handleFileSelected(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0] ?? null;
-    setSelectedFile(file);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
     reset();
+    setSelectedFile(file);
+  }
 
-    if (!file) return;
-
+  async function handleConfirmUpload(file: File) {
     if (projectHasCanonicalMaster) {
       const ok = window.confirm(replaceConfirmMessage);
       if (!ok) {
@@ -101,12 +105,25 @@ export function DrawingUpload({
         disabled={uploading}
         data-testid="drawing-upload-choose-file"
       >
-        {uploading ? "Uploading…" : "Choose file"}
+        {uploading ? "Uploading…" : selectedFile ? "Choose a different file" : "Choose file"}
       </button>
 
       {selectedFile ? (
-        <div className="text-sm text-muted-foreground" data-testid="upload-selected-filename">
-          Selected: {selectedFile.name}
+        <div className="space-y-2">
+          <div className="text-sm text-muted-foreground" data-testid="upload-selected-filename">
+            Selected: {selectedFile.name}
+          </div>
+          <FileRenameConfirm
+            file={selectedFile}
+            uploading={uploading}
+            submitLabel="Upload drawing"
+            onConfirm={handleConfirmUpload}
+            onCancel={() => {
+              setSelectedFile(null);
+              reset();
+            }}
+            testIdPrefix="drawing-upload-rename"
+          />
         </div>
       ) : null}
 

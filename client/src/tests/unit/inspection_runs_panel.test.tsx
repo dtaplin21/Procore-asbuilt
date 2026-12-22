@@ -163,6 +163,7 @@ describe("InspectionRunsPanel", () => {
     const file = new File(["pdf"], "report.pdf", { type: "application/pdf" });
 
     fireEvent.change(input, { target: { files: [file] } });
+    fireEvent.click(screen.getByTestId("inspection-run-evidence-rename-confirm"));
 
     await waitFor(() => {
       expect(uploadRunEvidenceAsync).toHaveBeenCalledWith({
@@ -183,6 +184,7 @@ describe("InspectionRunsPanel", () => {
     const file = new File(["pdf"], "report.pdf", { type: "application/pdf" });
 
     fireEvent.change(input, { target: { files: [file] } });
+    fireEvent.click(screen.getByTestId("inspection-run-evidence-rename-confirm"));
 
     await waitFor(() => {
       expect(createRunAsync).toHaveBeenCalledWith({

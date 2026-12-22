@@ -48,3 +48,8 @@ backend/ai/pipelines/JSON_Google_Document*/
 
 # Local tool installs (e.g. Homebrew tesseract)
 .tools/
+
+# Database dumps and runtime logs — never commit
+*.dump
+logs/
+

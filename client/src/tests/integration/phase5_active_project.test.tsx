@@ -375,6 +375,7 @@ describe("Phase 5 — read-only pages and canonical master", () => {
       screen.getByTestId("inspection-upload-file-input") as HTMLInputElement,
       { target: { files: [file] } },
     );
+    fireEvent.click(screen.getByTestId("inspection-upload-rename-confirm"));
 
     await waitFor(() => {
       expect(createInspectionRunMock).toHaveBeenCalledWith({

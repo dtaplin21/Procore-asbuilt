@@ -52,22 +52,18 @@ fi
 SRC="$(normalize_url "$SOURCE_DATABASE_URL")"
 DST="$(finalize_render_target_url "$(normalize_url "$RENDER_TARGET")")"
 
-TMP="${TMPDIR:-/tmp}/procore_pg_dump_$$.dump"
-trap 'rm -f "$TMP"' EXIT
-
-echo "Dumping from source..."
-(
-  # Do not use PGSSLMODE=require here: typical localhost Postgres has no SSL.
-  unset PGSSLMODE PGSSLROOTCERT PGSSLCERT PGSSLKEY PGSSLCRL 2>/dev/null || true
-  pg_dump -Fc --no-owner -f "$TMP" "$SRC"
-)
-
-echo "Restoring to target..."
-unset PGSSLROOTCERT PGSSLCERT PGSSLKEY PGSSLCRL 2>/dev/null || true
-export PGSSLMODE=require
+echo "Streaming pg_dump directly to pg_restore (no plaintext temp dump on disk)..."
 set +e
-pg_restore --verbose --no-owner --no-acl -d "$DST" "$TMP"
-rc=$?
+(
+  # Do not use PGSSLMODE=require on localhost source: typical local Postgres has no SSL.
+  unset PGSSLMODE PGSSLROOTCERT PGSSLCERT PGSSLKEY PGSSLCRL 2>/dev/null || true
+  pg_dump -Fc --no-owner "$SRC"
+) | (
+  unset PGSSLROOTCERT PGSSLCERT PGSSLKEY PGSSLCRL 2>/dev/null || true
+  export PGSSLMODE=require
+  pg_restore --verbose --no-owner --no-acl -d "$DST"
+)
+rc=${PIPESTATUS[1]}
 set -e
 # pg_restore exit 1 = warnings but often OK; 0 = clean
 if [[ "$rc" -eq 1 ]]; then

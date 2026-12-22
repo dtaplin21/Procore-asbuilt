@@ -1,8 +1,9 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { EvidenceRecordResponse } from "@shared/schema";
 
 import { useUploadEvidence, type UseUploadEvidenceResult } from "@/hooks/use_upload_evidence";
 import type { UploadEvidenceOptions } from "@/lib/api/evidence";
+import { FileRenameConfirm } from "@/components/uploads/FileRenameConfirm";
 
 export type EvidenceUploadFieldProps = {
   projectId: number;
@@ -32,6 +33,7 @@ export default function EvidenceUploadField({
 }: EvidenceUploadFieldProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const prevProjectIdRef = useRef<number | null>(null);
+  const [pendingFile, setPendingFile] = useState<File | null>(null);
   const { uploading, uploadError, uploadEvidenceFile, reset }: UseUploadEvidenceResult =
     useUploadEvidence();
 
@@ -42,6 +44,7 @@ export default function EvidenceUploadField({
 
   useEffect(() => {
     if (!isActive) {
+      setPendingFile(null);
       reset();
       clearFileInput();
     }
@@ -54,6 +57,7 @@ export default function EvidenceUploadField({
     }
     if (prevProjectIdRef.current !== projectId) {
       prevProjectIdRef.current = projectId;
+      setPendingFile(null);
       reset();
       clearFileInput();
     }
@@ -72,10 +76,16 @@ export default function EvidenceUploadField({
     event.target.value = "";
     if (!file || !(file instanceof File)) return;
     reset();
+    setPendingFile(file);
+  };
+
+  const handleConfirmUpload = (file: File) => {
+    reset();
     void (async () => {
       try {
         const evidence = await uploadEvidenceFile(projectId, file, uploadOptions);
         await Promise.resolve(onUploaded(evidence));
+        setPendingFile(null);
         reset();
         clearFileInput();
       } catch {
@@ -105,8 +115,23 @@ export default function EvidenceUploadField({
         data-testid="evidence-upload-choose"
         className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm font-medium text-foreground hover:bg-muted disabled:opacity-60"
       >
-        {uploading ? "Uploading evidence…" : "Upload evidence…"}
+        {uploading ? "Uploading evidence…" : pendingFile ? "Choose a different file…" : "Upload evidence…"}
       </button>
+      {pendingFile ? (
+        <FileRenameConfirm
+          file={pendingFile}
+          uploading={uploading}
+          disabled={disabled}
+          submitLabel="Upload evidence"
+          uploadingLabel="Uploading evidence…"
+          onConfirm={handleConfirmUpload}
+          onCancel={() => {
+            setPendingFile(null);
+            reset();
+          }}
+          testIdPrefix="evidence-upload-rename"
+        />
+      ) : null}
       <p className="text-xs text-muted-foreground">{description}</p>
       {uploadError ? (
         <div className="rounded-lg border border-red-200 bg-red-50 p-2 text-xs text-red-800">
