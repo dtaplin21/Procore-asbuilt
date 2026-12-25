@@ -41,5 +41,5 @@ def get_rendered_drawing_page_image(
         path=str(abs_path),
         media_type=mime,
         filename=abs_path.name,
-        headers={"Cache-Control": "public, max-age=31536000, immutable"},
+        headers={"Cache-Control": "private, max-age=31536000, immutable"},
     )

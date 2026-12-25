@@ -11,7 +11,11 @@ import asyncio
 import logging
 from datetime import datetime, timezone
 
-from services.job_lease import JOB_PROCESSING_LEASE, processing_lease_expired
+from services.job_lease import (
+    JOB_HEARTBEAT_INTERVAL_SECONDS,
+    JOB_PROCESSING_LEASE,
+    processing_lease_expired,
+)
 from typing import Any, cast
 
 from sqlalchemy import or_, select
@@ -149,11 +153,35 @@ def _claim_pending_job(db: Session) -> JobQueue | None:
     return job
 
 
-def _mark_job_completed(db: Session, job_id: int) -> None:
-    db.query(JobQueue).filter(JobQueue.id == job_id).update(
-        {"status": "completed", "completed_at": datetime.now(timezone.utc)}
+def _heartbeat_processing_job(job_id: int) -> None:
+    db = SessionLocal()
+    try:
+        db.query(JobQueue).filter(
+            JobQueue.id == job_id,
+            JobQueue.status == "processing",
+        ).update({"started_at": datetime.now(timezone.utc)})
+        db.commit()
+    finally:
+        db.close()
+
+
+async def _heartbeat_loop(job_id: int) -> None:
+    while True:
+        await asyncio.sleep(JOB_HEARTBEAT_INTERVAL_SECONDS)
+        try:
+            _heartbeat_processing_job(job_id)
+        except Exception:
+            logger.exception("Job %s heartbeat failed", job_id)
+
+
+def _mark_job_completed(db: Session, job_id: int) -> bool:
+    updated = (
+        db.query(JobQueue)
+        .filter(JobQueue.id == job_id, JobQueue.status == "processing")
+        .update({"status": "completed", "completed_at": datetime.now(timezone.utc)})
     )
     db.commit()
+    return bool(updated)
 
 
 def _mark_job_failed(
@@ -163,17 +191,22 @@ def _mark_job_failed(
     code: str,
     message: str,
     details: dict[str, Any] | None = None,
-) -> None:
-    db.query(JobQueue).filter(JobQueue.id == job_id).update(
-        {
-            "status": "failed",
-            "completed_at": datetime.now(timezone.utc),
-            "error_message": message,
-            "error_code": code,
-            "error_details": details or {},
-        }
+) -> bool:
+    updated = (
+        db.query(JobQueue)
+        .filter(JobQueue.id == job_id, JobQueue.status == "processing")
+        .update(
+            {
+                "status": "failed",
+                "completed_at": datetime.now(timezone.utc),
+                "error_message": message,
+                "error_code": code,
+                "error_details": details or {},
+            }
+        )
     )
     db.commit()
+    return bool(updated)
 
 
 async def process_one_job() -> bool:
@@ -192,16 +225,22 @@ async def process_one_job() -> bool:
         failed = False
         failure: dict[str, Any] | None = None
         previous_status = cast(str | None, job.status)
+        heartbeat = asyncio.create_task(_heartbeat_loop(job_id))
         try:
             await handle_job(job)
-            _mark_job_completed(db, job_id)
-            log_job_status_transition(
-                project_id=cast(int, job.project_id),
-                job_id=job_id,
-                status="completed",
-                previous_status=previous_status,
-            )
-            logger.info("Job %s completed", job_id)
+            if _mark_job_completed(db, job_id):
+                log_job_status_transition(
+                    project_id=cast(int, job.project_id),
+                    job_id=job_id,
+                    status="completed",
+                    previous_status=previous_status,
+                )
+                logger.info("Job %s completed", job_id)
+            else:
+                logger.warning(
+                    "Job %s finished but was no longer processing; leaving the stored status unchanged",
+                    job_id,
+                )
         except AppError as exc:
             failed = True
             failure = job_failure_fields(exc)
@@ -258,6 +297,11 @@ async def process_one_job() -> bool:
                 previous_status=previous_status,
             )
         finally:
+            heartbeat.cancel()
+            try:
+                await heartbeat
+            except asyncio.CancelledError:
+                pass
             if failed and job_type == JOB_TYPE_INSPECTION_MATCH:
                 input_data = cast(dict[str, Any] | None, job.input_data)
                 if input_data and failure is not None:
@@ -311,6 +355,9 @@ def main() -> None:
     import os
 
     configure_logging()
+    from config import assert_production_ready
+
+    assert_production_ready()
     poll = float(os.getenv("JOB_WORKER_POLL_SECONDS", "2"))
     asyncio.run(run_worker_loop(poll_interval_seconds=poll))
 

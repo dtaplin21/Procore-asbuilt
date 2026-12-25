@@ -339,6 +339,7 @@ def test_upload_inspection_run_evidence_enqueues_match_without_full_extraction(
                 "application/pdf",
             )
         },
+        headers={"Idempotency-Key": "evidence-upload-only"},
     )
 
     assert response.status_code == 200

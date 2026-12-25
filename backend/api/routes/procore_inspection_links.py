@@ -6,7 +6,7 @@ from errors import BadRequest, DrawingNotFound, NotFound, ProcoreNotConnected, P
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional, cast
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -255,20 +255,26 @@ def resolve_discrepancy(
 @router.post("/api/procore/rag/query", response_model=list[RagSearchHitOut])
 async def query_cross_system_rag(
     body: RagQueryIn,
+    request: Request,
     db: Session = Depends(get_db),
 ):
     """Search the Cross-System RAG store across both Procore and Procore-Asbuilt."""
+    from api.security import require_company_membership
+
     resolved_company_id = body.companyId
     if resolved_company_id is None and body.projectId is not None:
         proj = db.get(Project, body.projectId)
         if proj is not None:
             resolved_company_id = cast(int, proj.company_id)
     if resolved_company_id is None:
+        if settings.auth_required:
+            raise BadRequest("companyId or projectId is required.")
         conn = _resolve_active_connection(db)
         if conn is not None:
             resolved_company_id = cast(int, conn.company_id)
     if resolved_company_id is None:
         raise BadRequest("Could not resolve companyId for RAG query.")
+    require_company_membership(request, db, resolved_company_id)
 
     hits = await retrieve_rag_context(
         db,
@@ -296,16 +302,22 @@ async def query_cross_system_rag(
 
 @router.post("/api/procore/inspection-sync")
 async def trigger_procore_inspection_sync(
+    request: Request,
     company_id: Optional[int] = Query(default=None),
     project_id: Optional[int] = Query(default=None),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     """Run the Procore inspection AI agent, RAG indexer, and Discrepancy Agent immediately."""
+    from api.security import require_company_membership
+
+    if settings.auth_required and company_id is None and project_id is None:
+        raise BadRequest("company_id or project_id is required.")
     conn = _resolve_active_connection(db, company_id=company_id, project_id=project_id)
     if conn is None:
         raise ProcoreNotConnected("No active Procore connection found. Connect your Procore account first.")
 
     resolved_company_id = cast(int, conn.company_id)
+    require_company_membership(request, db, resolved_company_id)
     company = db.get(Company, resolved_company_id)
     procore_company_id = (
         cast(Optional[str], company.procore_company_id) if company is not None else None
@@ -321,13 +333,27 @@ async def trigger_procore_inspection_sync(
 
 @router.get("/api/procore/inspection-sync/status")
 def get_procore_inspection_sync_status(
+    request: Request,
     company_id: Optional[int] = Query(default=None),
     project_id: Optional[int] = Query(default=None),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     """Return Procore inspection AI sync schedule, RAG index size, and discrepancy summary."""
+    from api.security import require_company_membership
+
+    if settings.auth_required and company_id is None and project_id is None:
+        raise BadRequest("company_id or project_id is required.")
     conn = _resolve_active_connection(db, company_id=company_id, project_id=project_id)
     interval_hours = float(settings.procore_sync_interval_hours)
+    resolved_for_auth = company_id
+    if resolved_for_auth is None and project_id is not None:
+        proj = db.get(Project, project_id)
+        if proj is not None:
+            resolved_for_auth = cast(int, proj.company_id)
+    if resolved_for_auth is None and conn is not None:
+        resolved_for_auth = cast(int, conn.company_id)
+    if resolved_for_auth is not None:
+        require_company_membership(request, db, resolved_for_auth)
     if conn is None:
         return {
             "connected": False,

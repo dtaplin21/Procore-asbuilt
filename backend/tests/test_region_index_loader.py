@@ -10,13 +10,9 @@ postgresql.ARRAY directly; this test double exists purely so the loader's
 QUERY and CONVERSION logic gets verified against a real, queryable database
 instead of hand-rolled fakes.
 
-IMPORTANT: this test double registers on the SAME shared models.base.Base as
-every real model (DrawingOverlay, InspectionRun, etc.), not a separate
-declarative_base(). Cross-model foreign keys (e.g. DrawingOverlay.region_id
-→ drawing_regions.id) only resolve at mapper-configuration time if both tables
-live in one shared metadata registry — using a second, disconnected Base here
-was a real bug that broke every test importing both this module and
-models.drawing_overlay together (NoReferencedTableError).
+The SQLite double uses its own declarative Base. Mapping it onto the shared
+production Base with extend_existing unmaps drawing_regions.id for the real
+DrawingRegion class as soon as pytest collects this module.
 
 Reconciled with this codebase: integer PK/FK ``master_drawing_id``, normalized
 0–1 ``geometry`` JSON (not legacy pixel x/y/width columns).
@@ -25,18 +21,19 @@ Reconciled with this codebase: integer PK/FK ``master_drawing_id``, normalized
 from __future__ import annotations
 
 import pytest
-from sqlalchemy import Column, ForeignKey, Integer, String, create_engine, event
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy import Column, Integer, String, create_engine, event
+from sqlalchemy.orm import Session, declarative_base, sessionmaker
 from sqlalchemy.pool import StaticPool
 from sqlalchemy.types import JSON
 
 from ai.pipelines.drawing_location_resolver import MasterRegion, resolve_document_location
 from ai.pipelines.positioned_term_extractor import PositionedTerm
 from ai.pipelines.term_extractor import ConfidenceLabel, ExtractedTerm
-from models.base import Base as SQLiteModelBase
 from models.drawing_region import DrawingRegion
 from services import region_index_loader as loader_module
 from services.inspection_vocabulary import VocabCategory
+
+SQLiteModelBase = declarative_base()
 from services.region_index_loader import (
     build_region_index,
     drawing_region_to_master_region,
@@ -51,30 +48,14 @@ class DrawingRegionSQLite(SQLiteModelBase):
     Same columns as production, JSON instead of ARRAY for tag fields (SQLite
     has no array type). See module docstring.
 
-    extend_existing=True: models.drawing_region.DrawingRegion already registers
-    a table named ``drawing_regions`` on this same shared Base when that module
-    is imported (transitively, via services.region_index_loader, which imports
-    the real DrawingRegion class directly) — without this flag, SQLAlchemy
-    raises on the duplicate table name.
-
-    NOTE: index=True is deliberately OMITTED on master_drawing_id here (unlike
-    the production model) — with extend_existing, both classes mapped to one
-    table name in one registry would each try to issue their own CREATE INDEX
-    for the same index name, which collides ("index ... already exists"). The
-    production DrawingRegion model already declares this index in the same
-    shared metadata, so it is redundant (and breaks table creation) to repeat
-    it here.
+    This class is registered on a private Base so collecting these tests cannot
+    rewrite the production drawing_regions mapper.
     """
 
     __tablename__ = "drawing_regions"
-    __table_args__ = {"extend_existing": True}
 
     id = Column(Integer, primary_key=True, autoincrement=True)
-    master_drawing_id = Column(
-        Integer,
-        ForeignKey("drawings.id", ondelete="CASCADE"),
-        nullable=False,
-    )
+    master_drawing_id = Column(Integer, nullable=False)
     label = Column(String(length=255), nullable=False)
     page = Column(Integer, nullable=False, default=1)
     geometry = Column(JSON, nullable=False)

@@ -35,6 +35,13 @@ _PROJECT_PATH = re.compile(r"^/api/projects/(\d+)(?:/|$)")
 _DRAWING_PATH = re.compile(r"^/api/drawings/(\d+)(?:/|$)")
 _MARKUP_PATH = re.compile(r"^/api/markups/(\d+)(?:/|$)")
 _INSPECTION_PATH = re.compile(r"^/api/inspections/([^/]+)(?:/|$)")
+_DISCREPANCY_PATH = re.compile(r"^/api/discrepancies/(\d+)(?:/|$)")
+_PROJECT_QUERY_PATHS = (
+    "/api/objects",
+    "/api/rfis",
+    "/api/submittals",
+    "/api/dashboard",
+)
 
 PUBLIC_PATHS = {
     "/",
@@ -253,6 +260,36 @@ def _company_for_evidence_key(db, evidence_key: str) -> int | None:
     return _project_company_id(db, int(evidence.project_id))
 
 
+def _query_int(query: str, key: str) -> int | None:
+    from urllib.parse import parse_qs
+
+    values = parse_qs(query).get(key) or []
+    if values and str(values[0]).isdigit():
+        return int(values[0])
+    return None
+
+
+def _company_for_discrepancy(db, discrepancy_id: int) -> int | None:
+    from models.inspection_discrepancy import InspectionDiscrepancy
+
+    row = db.get(InspectionDiscrepancy, discrepancy_id)
+    if row is None:
+        return None
+    return int(row.company_id)
+
+
+def require_company_membership(request: Request, db, company_id: int) -> None:
+    """Reject a signed-in caller who is not a member of ``company_id``."""
+    from errors import Forbidden
+
+    if not settings.auth_required:
+        return
+    user = getattr(request.state, "user", None) or {}
+    uid = user.get("id") if isinstance(user, dict) else None
+    if not isinstance(uid, int) or not user_can_access_company(db, uid, company_id):
+        raise Forbidden("You don't have access to this.")
+
+
 def company_id_for_path(db, path: str, query: str) -> int | None:
     """Company that owns the resource, or None when the path is not tenant-scoped."""
     match = _PROJECT_PATH.match(path)
@@ -267,12 +304,24 @@ def company_id_for_path(db, path: str, query: str) -> int | None:
     match = _INSPECTION_PATH.match(path)
     if match:
         return _company_for_evidence_key(db, match.group(1))
+    match = _DISCREPANCY_PATH.match(path)
+    if match:
+        return _company_for_discrepancy(db, int(match.group(1)))
     if path == "/api/insights" or path.startswith("/api/insights/"):
-        from urllib.parse import parse_qs
-
-        project_values = parse_qs(query).get("project_id") or []
-        if project_values and str(project_values[0]).isdigit():
-            return _project_company_id(db, int(project_values[0]))
+        project_id = _query_int(query, "project_id")
+        if project_id is not None:
+            return _project_company_id(db, project_id)
+    if path.startswith("/api/procore/inspection-sync"):
+        company_id = _query_int(query, "company_id")
+        if company_id is not None:
+            return company_id
+        project_id = _query_int(query, "project_id")
+        if project_id is not None:
+            return _project_company_id(db, project_id)
+    if any(path == prefix or path.startswith(prefix + "/") for prefix in _PROJECT_QUERY_PATHS):
+        project_id = _query_int(query, "project_id")
+        if project_id is not None:
+            return _project_company_id(db, project_id)
     return None
 
 

@@ -109,7 +109,7 @@ export function useRunInspection(projectId: string | null) {
           master_drawing_id: body.master_drawing_id,
           evidence_id: body.evidence_id ?? null,
           inspection_type: body.inspection_type ?? null,
-          skip_pipeline: body.skip_pipeline ?? false,
+          skip_pipeline: body.skip_pipeline ?? true,
         }),
       });
     },

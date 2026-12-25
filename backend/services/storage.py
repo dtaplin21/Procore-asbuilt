@@ -152,6 +152,10 @@ class StorageService:
         """Create a project with no drawings, evidence, or inspection runs."""
         return project_store.create_local_project(self.db, name)
 
+    def create_project_for_company(self, name: str, company_id: int) -> Project:
+        """Create a project under the signed-in user's company."""
+        return project_store.create_project_for_company(self.db, name, company_id)
+
     def get_project_master_drawing(self, project_id: int) -> Optional[Drawing]:
         """
         Resolve the single canonical master sheet for ``project_id``.

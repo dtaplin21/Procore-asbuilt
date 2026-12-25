@@ -106,6 +106,8 @@ def begin_idempotent_operation(
         )
         if row is None:
             raise AppError("Idempotency race: row missing after IntegrityError")
+        if cast(str, row.request_hash) != req_hash:
+            raise BadRequest("Idempotency-Key was reused with a different request payload")
         return row, False
 
     db.refresh(row)

@@ -202,9 +202,19 @@ def maybe_enqueue_inspection_match_job(
     user_id: Optional[int] = None,
     inspection_run_id: Optional[int] = None,
 ) -> JobQueue | None:
-    """Inspections are no longer placed on master drawings."""
-    del db, project_id, inspection_id, master_drawing_id, page, user_id, inspection_run_id
-    return None
+    """Enqueue inspection file indexing. Placement on the master drawing is retired."""
+    if project_id is None or not inspection_id or master_drawing_id is None:
+        return None
+    return enqueue_inspection_match_job(
+        db,
+        project_id=int(project_id),
+        inspection_id=str(inspection_id),
+        drawing_id=master_drawing_id,
+        page=page,
+        user_id=user_id,
+        inspection_run_id=inspection_run_id,
+        index_only=True,
+    )
 
 
 
@@ -253,18 +263,17 @@ def maybe_enqueue_inspection_match_after_extraction(
     user_id: Optional[int] = None,
     inspection_run_id: Optional[int] = None,
 ) -> JobQueue | None:
-    """Inspections are no longer placed on master drawings."""
-    del (
+    """Enqueue inspection file indexing after a successful evidence upload."""
+    del evidence_id
+    return maybe_enqueue_inspection_match_job(
         db,
-        evidence_id,
-        project_id,
-        inspection_id,
-        master_drawing_id,
-        page,
-        user_id,
-        inspection_run_id,
+        project_id=project_id,
+        inspection_id=inspection_id,
+        master_drawing_id=master_drawing_id,
+        page=page,
+        user_id=user_id,
+        inspection_run_id=inspection_run_id,
     )
-    return None
 
 
 def flush_deferred_inspection_matches_for_drawing(

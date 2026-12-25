@@ -163,6 +163,7 @@ class TestEvidenceUploadHappyPath:
         response = client.post(
             _upload_url(cast(int, project.id), cast(int, run.id)),
             files={"file": ("report.pdf", BytesIO(b"%PDF-1.4 fake pdf bytes"), "application/pdf")},
+            headers={"Idempotency-Key": "evidence-happy-path"},
         )
 
         assert response.status_code == 200
@@ -187,6 +188,7 @@ class TestEvidenceUploadHappyPath:
         assert input_data["inspection_id"] == str(body["evidence_id"])
         assert input_data["drawing_id"] == str(master_id)
         assert input_data["inspection_run_id"] == cast(int, run.id)
+        assert input_data["index_only"] is True
 
         overlay_count = (
             db_session.query(DrawingOverlay)
@@ -219,6 +221,7 @@ class TestEvidenceUploadHappyPath:
         response = client.post(
             _upload_url(cast(int, project.id), cast(int, run.id)),
             files={"file": ("report.pdf", BytesIO(b"fake"), "application/pdf")},
+            headers={"Idempotency-Key": "evidence-untagged-regions"},
         )
         assert response.status_code == 200
         assert response.json()["untagged_region_count"] == 2
@@ -241,6 +244,7 @@ class TestEvidenceUploadValidation:
                     "application/vnd.openxmlformats",
                 )
             },
+            headers={"Idempotency-Key": "evidence-bad-type"},
         )
         assert response.status_code == 415
         assert response.json()["error"]["code"] == "UPLOAD_TYPE_NOT_ALLOWED"
@@ -255,6 +259,7 @@ class TestEvidenceUploadValidation:
         response = client.post(
             _upload_url(cast(int, project.id), cast(int, run.id)),
             files={"file": ("report.pdf", BytesIO(b""), "application/pdf")},
+            headers={"Idempotency-Key": "evidence-empty-file"},
         )
         assert response.status_code == 400
         assert response.json()["error"]["code"] == "UPLOAD_INVALID"

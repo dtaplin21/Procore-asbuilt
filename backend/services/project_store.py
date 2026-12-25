@@ -113,19 +113,26 @@ def job_user_id_for_project(db: Session, project_id: int) -> int:
     return cast(int, user.id)
 
 
-def create_local_project(db: Session, name: str) -> Project:
+def create_project_for_company(db: Session, name: str, company_id: int) -> Project:
     cleaned = name.strip()
     if not cleaned:
         raise _errors().BadRequest("Project name is required")
-    company = ensure_local_company(db)
     project = Project(
-        company_id=cast(int, company.id),
+        company_id=int(company_id),
         name=cleaned,
         procore_project_id=f"local-{uuid.uuid4().hex}",
         status="active",
     )
     db.add(project)
     db.flush()
+    db.commit()
+    db.refresh(project)
+    return project
+
+
+def create_local_project(db: Session, name: str) -> Project:
+    company = ensure_local_company(db)
+    project = create_project_for_company(db, name, cast(int, company.id))
     ensure_local_user_for_company(db, cast(int, company.id))
     db.commit()
     db.refresh(project)

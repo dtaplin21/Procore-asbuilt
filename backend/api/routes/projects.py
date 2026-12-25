@@ -60,9 +60,24 @@ async def get_projects(
 
 
 @router.post("", response_model=ProjectResponse, status_code=201)
-def create_project(body: LocalProjectCreate, db: Session = Depends(get_db)):
+def create_project(
+    body: LocalProjectCreate,
+    request: Request,
+    db: Session = Depends(get_db),
+):
     """Create an empty project. Master and inspection files are imported later."""
     storage = StorageService(db)
+    if settings.auth_required:
+        user = getattr(request.state, "user", None) or {}
+        uid = user.get("id") if isinstance(user, dict) else None
+        allowed = company_ids_for_user(db, int(uid)) if isinstance(uid, int) else []
+        if not allowed:
+            raise Forbidden("You don't have access to this.")
+        company_id = body.company_id if body.company_id is not None else allowed[0]
+        if company_id not in allowed:
+            raise Forbidden("You don't have access to this.")
+        project = storage.create_project_for_company(body.name, company_id)
+        return project
     project = storage.create_local_project(body.name)
     return project
 

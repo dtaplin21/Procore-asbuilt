@@ -123,7 +123,12 @@ def test_projects_router_upload_sets_canonical_master(
     pdf = _minimal_pdf_bytes()
     files = {"file": ("sub_sheet.pdf", io.BytesIO(pdf), "application/pdf")}
     data = {"upload_intent": "sub"}
-    response = client.post(f"/api/projects/{pid}/drawings", files=files, data=data)
+    response = client.post(
+        f"/api/projects/{pid}/drawings",
+        files=files,
+        data=data,
+        headers={"Idempotency-Key": "project-master-upload"},
+    )
     assert response.status_code == 200, response.text
     body = response.json()
     db_session.refresh(project)

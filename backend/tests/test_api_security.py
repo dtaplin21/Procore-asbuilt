@@ -102,6 +102,16 @@ def test_token_seal_round_trip() -> None:
     assert reveal_token("legacy-plain") == "legacy-plain"
 
 
+def test_token_decrypt_fails_closed_on_tampered_ciphertext() -> None:
+    sealed = seal_token("secret-token")
+    tampered = sealed[:-2] + ("A" if sealed[-2] != "A" else "B") + sealed[-1]
+    try:
+        reveal_token(tampered)
+        raise AssertionError("tampered token should not decrypt")
+    except ValueError as exc:
+        assert "decrypt" in str(exc).lower()
+
+
 def test_absolute_storage_key_outside_the_upload_root_is_rejected() -> None:
     from services.file_storage import resolve_stored_file_path
 

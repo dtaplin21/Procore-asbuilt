@@ -24,7 +24,11 @@ from services.evidence_file_storage import (
     storage_key_from_path,
 )
 from services.file_storage import get_file_path, read_and_validate_upload, save_upload_from_bytes, sha256_bytes
-from services.idempotency import begin_idempotent_operation, finish_idempotent_operation
+from services.idempotency import (
+    begin_idempotent_operation,
+    fail_idempotent_operation,
+    finish_idempotent_operation,
+)
 from services.master_drawing_index_readiness import get_master_drawing_index_readiness
 from services.drawing_index_jobs import maybe_enqueue_drawing_index_job
 from services.region_index_loader import build_region_index
@@ -72,14 +76,23 @@ async def upload_inspection_run_evidence(
     project_id: int,
     inspection_run_id: int,
     file: UploadFile = File(...),
+    idempotency_key: str = Depends(get_idempotency_key),
     db: Session = Depends(get_db),
 ) -> InspectionRunEvidenceUploadResponse:
-    """Upload evidence against an inspection run; location match runs in the worker."""
+    """Upload evidence against an inspection run; file indexing runs in the worker."""
     storage = StorageService(db)
     if storage.get_project(project_id) is None:
         raise ProjectNotFound("Project not found")
 
-    run = storage.get_inspection_run(project_id, inspection_run_id)
+    run = (
+        db.query(InspectionRun)
+        .filter(
+            InspectionRun.id == inspection_run_id,
+            InspectionRun.project_id == project_id,
+        )
+        .with_for_update()
+        .first()
+    )
     if run is None:
         raise InspectionRunNotFound("Inspection run not found")
 
@@ -87,6 +100,20 @@ async def upload_inspection_run_evidence(
     run_id = cast(int, run.id)
     index_readiness = get_master_drawing_index_readiness(db, master_drawing_id)
 
+    existing_evidence_id = cast(Optional[int], getattr(run, "evidence_id", None))
+    if existing_evidence_id is not None:
+        region_load = build_region_index(db, master_drawing_id)
+        return InspectionRunEvidenceUploadResponse(
+            evidence_id=existing_evidence_id,
+            overlays_created=0,
+            unresolved_count=0,
+            untagged_region_count=region_load.untagged_region_count,
+            overlay_ids=[],
+            master_index_status=index_readiness.upload_response_status,
+            master_index_ready=index_readiness.is_ready_for_matching,
+        )
+
+    idem_row = None
     try:
         if not file.filename:
             raise UploadInvalid("Missing filename")
@@ -96,6 +123,31 @@ async def upload_inspection_run_evidence(
         )
         if not file_bytes:
             raise UploadInvalid("Uploaded file is empty.")
+
+        checksum = sha256_bytes(file_bytes)
+        request_fingerprint = {
+            "project_id": project_id,
+            "inspection_run_id": inspection_run_id,
+            "checksum": checksum,
+        }
+        scope = f"inspection_run_evidence:{project_id}:{inspection_run_id}"
+        idem_row, should_execute = begin_idempotent_operation(
+            db,
+            scope=scope,
+            idempotency_key=idempotency_key,
+            request_payload=request_fingerprint,
+            ttl_minutes=60,
+        )
+        if not should_execute:
+            row_status = getattr(idem_row, "status", None)
+            cached_resp = dict(getattr(idem_row, "response_payload", None) or {})
+            if row_status == "completed" and cached_resp:
+                return InspectionRunEvidenceUploadResponse(**cached_resp)
+            if row_status == "in_progress":
+                raise Conflict("Request already in progress")
+            from services.idempotency import reject_failed_replay
+
+            reject_failed_replay(row_status)
 
         saved_path = save_upload(
             original_name,
@@ -114,14 +166,13 @@ async def upload_inspection_run_evidence(
             storage_key=storage_key,
             content_type=content_type,
             text_content=None,
-            meta={"inspectionRunId": inspection_run_id},
+            meta={"inspectionRunId": inspection_run_id, "checksum": checksum},
         )
         evidence_id = cast(int, evidence.id)
 
-        if getattr(run, "evidence_id", None) is None:
-            setattr(run, "evidence_id", evidence_id)
-            db.commit()
-            db.refresh(run)
+        setattr(run, "evidence_id", evidence_id)
+        db.commit()
+        db.refresh(run)
 
         if not index_readiness.is_ready_for_matching:
             maybe_enqueue_drawing_index_job(db, project_id=project_id, drawing_id=master_drawing_id)
@@ -154,7 +205,7 @@ async def upload_inspection_run_evidence(
 
         _maybe_trigger_run_completion(db, run)
 
-        return InspectionRunEvidenceUploadResponse(
+        response = InspectionRunEvidenceUploadResponse(
             evidence_id=evidence_id,
             overlays_created=0,
             unresolved_count=0,
@@ -163,10 +214,29 @@ async def upload_inspection_run_evidence(
             master_index_status=index_readiness.upload_response_status,
             master_index_ready=index_readiness.is_ready_for_matching,
         )
+        finish_idempotent_operation(
+            db,
+            row_id=cast(int, idem_row.id),
+            response_payload=response.model_dump(mode="json"),
+            resource_reference={"evidence_id": evidence_id, "inspection_run_id": run_id},
+        )
+        return response
     except AppError as exc:
+        if idem_row is not None:
+            fail_idempotent_operation(
+                db,
+                row_id=cast(int, idem_row.id),
+                response_payload={"error": exc.message},
+            )
         _fail_inspection_run_on_upload_error(storage, run_id, exc.message)
         raise
     except Exception:
+        if idem_row is not None:
+            fail_idempotent_operation(
+                db,
+                row_id=cast(int, idem_row.id),
+                response_payload={"error": "Evidence upload failed"},
+            )
         _fail_inspection_run_on_upload_error(storage, run_id, "Evidence upload failed")
         raise
 
@@ -210,7 +280,7 @@ async def upload_evidence(
         "checksum": checksum,
         "type": type_lower,
     }
-    scope = f"evidence_upload:{project_id}:{checksum}:{type_lower}"
+    scope = f"evidence_upload:{project_id}:{type_lower}"
 
     idem_row, should_execute = begin_idempotent_operation(
         db,
@@ -231,56 +301,64 @@ async def upload_evidence(
 
         reject_failed_replay(row_status)
 
-    proj = db.query(Project).filter(Project.id == project_id).first()
-    if not proj:
-        raise ProjectNotFound("Project not found")
+    try:
+        proj = db.query(Project).filter(Project.id == project_id).first()
+        if not proj:
+            raise ProjectNotFound("Project not found")
 
-    storage_key = save_upload_from_bytes(
-        file_bytes, project_id, category="evidence", content_type=content_type, original_name=original_name
-    )
-
-    parsed_meta: Optional[dict] = None
-    if meta:
-        try:
-            parsed_meta = json.loads(meta)
-        except json.JSONDecodeError:
-            raise BadRequest("Invalid meta JSON")
-
-    evidence_title = title if title else original_name
-
-    service = StorageService(db)
-    evidence = service.create_evidence_record(
-        project_id=project_id,
-        type=type_lower,
-        trade=trade.strip() if trade else None,
-        spec_section=spec_section.strip() if spec_section else None,
-        title=evidence_title,
-        storage_key=storage_key,
-        content_type=content_type,
-        text_content=None,
-        meta=parsed_meta,
-    )
-
-    if type_lower == "inspection_doc":
-        ingest_evidence_document_extraction(
-            db,
-            evidence_id=cast(int, evidence.id),
-            file_path=get_file_path(storage_key),
+        storage_key = save_upload_from_bytes(
+            file_bytes, project_id, category="evidence", content_type=content_type, original_name=original_name
         )
 
-    evidence.file_url = f"/api/projects/{project_id}/evidence/{cast(int, evidence.id)}/file"
-    db.commit()
-    db.refresh(evidence)
+        parsed_meta: Optional[dict] = None
+        if meta:
+            try:
+                parsed_meta = json.loads(meta)
+            except json.JSONDecodeError:
+                raise BadRequest("Invalid meta JSON")
 
-    response_data = EvidenceRecordResponse.model_validate(evidence).model_dump(mode="json")
-    response_data["file_url"] = f"/api/projects/{project_id}/evidence/{cast(int, evidence.id)}/file"
-    finish_idempotent_operation(
-        db,
-        row_id=cast(int, idem_row.id),
-        response_payload=response_data,
-        resource_reference={"evidence_id": cast(int, evidence.id)},
-    )
-    return EvidenceRecordResponse(**response_data)
+        evidence_title = title if title else original_name
+
+        service = StorageService(db)
+        evidence = service.create_evidence_record(
+            project_id=project_id,
+            type=type_lower,
+            trade=trade.strip() if trade else None,
+            spec_section=spec_section.strip() if spec_section else None,
+            title=evidence_title,
+            storage_key=storage_key,
+            content_type=content_type,
+            text_content=None,
+            meta=parsed_meta,
+        )
+
+        if type_lower == "inspection_doc":
+            ingest_evidence_document_extraction(
+                db,
+                evidence_id=cast(int, evidence.id),
+                file_path=get_file_path(storage_key),
+            )
+
+        evidence.file_url = f"/api/projects/{project_id}/evidence/{cast(int, evidence.id)}/file"
+        db.commit()
+        db.refresh(evidence)
+
+        response_data = EvidenceRecordResponse.model_validate(evidence).model_dump(mode="json")
+        response_data["file_url"] = f"/api/projects/{project_id}/evidence/{cast(int, evidence.id)}/file"
+        finish_idempotent_operation(
+            db,
+            row_id=cast(int, idem_row.id),
+            response_payload=response_data,
+            resource_reference={"evidence_id": cast(int, evidence.id)},
+        )
+        return EvidenceRecordResponse(**response_data)
+    except Exception as exc:
+        fail_idempotent_operation(
+            db,
+            row_id=cast(int, idem_row.id),
+            response_payload={"error": str(exc)},
+        )
+        raise
 
 
 @router.get("/api/projects/{project_id}/evidence", response_model=EvidenceListResponse)

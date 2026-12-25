@@ -10,6 +10,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 
 JOB_PROCESSING_LEASE = timedelta(minutes=30)
+JOB_HEARTBEAT_INTERVAL_SECONDS = 60
 
 
 def as_utc(value: datetime | None) -> datetime | None:

@@ -34,7 +34,7 @@ from api.routes import (
 )
 from database import init_db
 from api.security import SessionAuthMiddleware
-from config import cors_allowed_origins, settings as app_settings
+from config import assert_production_ready, cors_allowed_origins, settings as app_settings
 import os
 import logging
 
@@ -112,6 +112,7 @@ if app_settings.app_env != "production":
 @app.on_event("startup")
 async def startup_event():
     """Initialize database on startup"""
+    assert_production_ready(app_settings)
     init_db()
     from ai.pipelines.ocr_engine import tesseract_is_available
     from config import document_ai_configured

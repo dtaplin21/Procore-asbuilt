@@ -91,7 +91,10 @@ class Project(Base):
 
 class UserCompany(Base):
     __tablename__ = "user_companies"
-    
+    __table_args__ = (
+        UniqueConstraint("user_id", "company_id", name="uq_user_companies_user_company"),
+    )
+
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     company_id = Column(Integer, ForeignKey("companies.id"), nullable=False)

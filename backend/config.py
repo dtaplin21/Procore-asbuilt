@@ -508,6 +508,26 @@ class Settings(BaseSettings):
 
 settings = Settings()
 
+DEV_SESSION_SECRET = "dev-session-secret"
+
+
+def assert_production_ready(cfg: Optional[Settings] = None) -> None:
+    """Refuse to boot a production process with an open gate or local-only files."""
+    s = cfg or settings
+    if s.app_env != "production":
+        return
+    problems: list[str] = []
+    if not s.auth_required:
+        problems.append("AUTH_REQUIRED=true")
+    if not (s.session_secret or "").strip() or s.session_secret == DEV_SESSION_SECRET:
+        problems.append("a non-default SESSION_SECRET")
+    if s.storage_backend != "gcs":
+        problems.append("STORAGE_BACKEND=gcs")
+    if problems:
+        raise RuntimeError(
+            "APP_ENV=production requires " + ", ".join(problems) + "."
+        )
+
 
 def _database_host_is_local_loopback(database_url: str) -> bool:
     """True when ``DATABASE_URL`` targets this machine (non-TLS Docker/Homebrew Postgres)."""

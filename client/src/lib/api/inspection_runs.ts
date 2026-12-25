@@ -18,7 +18,7 @@ export async function createInspectionRun(
   const run = await createInspectionRunApi({
     projectId: String(projectId),
     masterDrawingId: String(body.master_drawing_id),
-    skipPipeline: body.skip_pipeline ?? false,
+    skipPipeline: body.skip_pipeline ?? true,
   });
   return {
     id: Number(run.id),

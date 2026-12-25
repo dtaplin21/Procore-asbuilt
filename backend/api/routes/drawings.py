@@ -40,7 +40,11 @@ from services.file_storage import (
     save_upload_from_bytes,
     sha256_bytes,
 )
-from services.idempotency import begin_idempotent_operation, finish_idempotent_operation
+from services.idempotency import (
+    begin_idempotent_operation,
+    fail_idempotent_operation,
+    finish_idempotent_operation,
+)
 from fastapi.responses import FileResponse
 
 router = APIRouter(tags=["drawings"])
@@ -71,7 +75,7 @@ async def upload_drawing(
         "checksum": checksum,
         "source": source,
     }
-    scope = f"drawing_upload:{project_id}:{checksum}:{source}"
+    scope = f"drawing_upload:{project_id}:{source}"
 
     idem_row, should_execute = begin_idempotent_operation(
         db,
@@ -92,33 +96,41 @@ async def upload_drawing(
 
         reject_failed_replay(row_status)
 
-    storage_key = save_upload_from_bytes(
-        file_bytes, project_id, category="drawings", content_type=content_type, original_name=original_name
-    )
+    try:
+        storage_key = save_upload_from_bytes(
+            file_bytes, project_id, category="drawings", content_type=content_type, original_name=original_name
+        )
 
-    service = StorageService(db)
-    drawing = service.create_drawing(
-        project_id=project_id,
-        source=source,
-        name=original_name,
-        storage_key=storage_key,
-        content_type=content_type,
-        page_count=None,
-    )
+        service = StorageService(db)
+        drawing = service.create_drawing(
+            project_id=project_id,
+            source=source,
+            name=original_name,
+            storage_key=storage_key,
+            content_type=content_type,
+            page_count=None,
+        )
 
-    response = DrawingResponse.model_validate(drawing)
-    response_data = response.model_dump(mode="json")
-    response_data["file_url"] = f"/api/projects/{project_id}/drawings/{cast(int, drawing.id)}/file"
+        response = DrawingResponse.model_validate(drawing)
+        response_data = response.model_dump(mode="json")
+        response_data["file_url"] = f"/api/projects/{project_id}/drawings/{cast(int, drawing.id)}/file"
 
-    enqueue_drawing_render_job(db, project_id, cast(int, drawing.id))
+        enqueue_drawing_render_job(db, project_id, cast(int, drawing.id))
 
-    finish_idempotent_operation(
-        db,
-        row_id=cast(int, idem_row.id),
-        response_payload=response_data,
-        resource_reference={"drawing_id": cast(int, drawing.id)},
-    )
-    return DrawingResponse(**response_data)
+        finish_idempotent_operation(
+            db,
+            row_id=cast(int, idem_row.id),
+            response_payload=response_data,
+            resource_reference={"drawing_id": cast(int, drawing.id)},
+        )
+        return DrawingResponse(**response_data)
+    except Exception as exc:
+        fail_idempotent_operation(
+            db,
+            row_id=cast(int, idem_row.id),
+            response_payload={"error": str(exc)},
+        )
+        raise
 
 
 @router.get(

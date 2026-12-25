@@ -3,7 +3,7 @@ Inspection runs API.
 
 Create and list inspection runs for a project.
 """
-from errors import AppError, Conflict, DrawingNotFound, InspectionRunNotFound, NotFound, ProjectNotFound
+from errors import Conflict, DrawingNotFound, InspectionRunNotFound, NotFound, ProjectNotFound
 import logging
 from typing import Optional, cast
 
@@ -11,8 +11,11 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from api.dependencies import get_db, get_idempotency_key
-from services.idempotency import begin_idempotent_operation, finish_idempotent_operation
-from datetime import datetime, timezone
+from services.idempotency import (
+    begin_idempotent_operation,
+    fail_idempotent_operation,
+    finish_idempotent_operation,
+)
 
 from models.schemas import (
     InspectionRunCreate,
@@ -103,10 +106,11 @@ def create_inspection_run(
     db: Session = Depends(get_db),
 ) -> InspectionRunResponse:
     """
-    Create an inspection run and run the pipeline (MVP: synchronous).
+    Create an inspection run row. Evidence upload starts file indexing.
 
-    Validates drawing and evidence belong to project. Creates run with status queued,
-    then kicks off the inspection mapping pipeline.
+    Validates drawing and evidence belong to project. Creates the run with status
+    queued. Placement on the master drawing is retired, so this route never marks
+    a run complete.
     """
     request_fingerprint = {
         "project_id": project_id,
@@ -114,10 +118,7 @@ def create_inspection_run(
         "evidence_id": body.evidence_id,
         "skip_pipeline": body.skip_pipeline,
     }
-    scope = (
-        f"inspection_run:{project_id}:{body.master_drawing_id}:"
-        f"{body.evidence_id or 'none'}:{'defer' if body.skip_pipeline else 'run'}"
-    )
+    scope = f"inspection_run:{project_id}"
 
     idem_row, should_execute = begin_idempotent_operation(
         db,
@@ -138,38 +139,40 @@ def create_inspection_run(
 
         reject_failed_replay(row_status)
 
-    storage = StorageService(db)
-    _ensure_project_exists(storage, project_id)
-    _ensure_drawing_in_project(storage, project_id, body.master_drawing_id)
+    try:
+        storage = StorageService(db)
+        _ensure_project_exists(storage, project_id)
+        _ensure_drawing_in_project(storage, project_id, body.master_drawing_id)
 
-    if body.evidence_id is not None:
-        _ensure_evidence_in_project(storage, project_id, body.evidence_id)
+        if body.evidence_id is not None:
+            _ensure_evidence_in_project(storage, project_id, body.evidence_id)
 
-    run = storage.create_inspection_run(
-        project_id=project_id,
-        master_drawing_id=body.master_drawing_id,
-        evidence_id=body.evidence_id,
-        inspection_type=body.inspection_type,
-    )
-
-    if not body.skip_pipeline:
-        storage.update_inspection_run_status(
-            cast(int, run.id),
-            "complete",
-            completed_at=datetime.now(timezone.utc),
+        run = storage.create_inspection_run(
+            project_id=project_id,
+            master_drawing_id=body.master_drawing_id,
+            evidence_id=body.evidence_id,
+            inspection_type=body.inspection_type,
         )
-        run = storage.get_inspection_run(project_id, cast(int, run.id))
-        if run is None:
-            raise AppError("Run not found after create", status_code=500)
 
-    response = InspectionRunResponse.model_validate(run)
-    finish_idempotent_operation(
-        db,
-        row_id=cast(int, idem_row.id),
-        response_payload=response.model_dump(mode="json"),
-        resource_reference={"inspection_run_id": cast(int, run.id)},
-    )
-    return response
+        # skip_pipeline is ignored: there is no synchronous mapping pipeline.
+        # Evidence upload enqueues indexing; rematch/placement is retired.
+        _ = body.skip_pipeline
+
+        response = InspectionRunResponse.model_validate(run)
+        finish_idempotent_operation(
+            db,
+            row_id=cast(int, idem_row.id),
+            response_payload=response.model_dump(mode="json"),
+            resource_reference={"inspection_run_id": cast(int, run.id)},
+        )
+        return response
+    except Exception as exc:
+        fail_idempotent_operation(
+            db,
+            row_id=cast(int, idem_row.id),
+            response_payload={"error": str(exc)},
+        )
+        raise
 
 
 @router.get(

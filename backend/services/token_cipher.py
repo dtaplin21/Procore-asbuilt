@@ -49,11 +49,11 @@ def reveal_token(value: str) -> str:
                 return value
             nonce, ciphertext = raw[:_NONCE_BYTES], raw[_NONCE_BYTES:]
             return AESGCM(_key_bytes()).decrypt(nonce, ciphertext, None).decode("utf-8")
-        except (InvalidTag, ValueError):
-            return value
+        except (InvalidTag, ValueError) as exc:
+            raise ValueError("Could not decrypt stored Procore token") from exc
     if value.startswith(_LEGACY_PREFIX):
         try:
             return _legacy_fernet().decrypt(value[len(_LEGACY_PREFIX) :].encode("ascii")).decode("utf-8")
-        except (InvalidToken, ValueError):
-            return value
+        except (InvalidToken, ValueError) as exc:
+            raise ValueError("Could not decrypt stored Procore token") from exc
     return value

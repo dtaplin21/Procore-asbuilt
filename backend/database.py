@@ -10,13 +10,20 @@ from config import settings, sqlalchemy_connect_args
 
 DATABASE_URL = settings.database_url
 
-engine = create_engine(DATABASE_URL, connect_args=sqlalchemy_connect_args())
+engine = create_engine(
+    DATABASE_URL,
+    connect_args=sqlalchemy_connect_args(),
+    pool_pre_ping=True,
+)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 def get_db():
     db = SessionLocal()
     try:
         yield db
+    except Exception:
+        db.rollback()
+        raise
     finally:
         db.close()
 

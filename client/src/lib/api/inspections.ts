@@ -145,6 +145,9 @@ export async function uploadInspectionRunEvidence(
     "POST",
     `/api/projects/${encodeURIComponent(params.projectId)}/inspections/runs/${encodeURIComponent(params.runId)}/evidence`,
     {
+      headers: {
+        "Idempotency-Key": crypto.randomUUID(),
+      },
       body: formData,
     },
   );
