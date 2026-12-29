@@ -36,6 +36,7 @@ import {
 import DrawingComparisonWorkspace from "@/components/drawings/DrawingComparisonWorkspace";
 import { DrawingCatalogSelect } from "@/components/drawings/drawing_catalog_select";
 import { DeleteDrawingDialog } from "@/components/drawings/DeleteDrawingDialog";
+import { useAuth } from "@/contexts/auth_context";
 import { UploadDrawingModal } from "@/components/drawing-workspace/UploadDrawingModal";
 import InspectionRunsPanel from "@/components/drawing-workspace/inspection_runs_panel";
 import type {
@@ -154,6 +155,7 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
   });
 
   const queryClient = useQueryClient();
+  const { isAdmin } = useAuth();
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [uploadDialogOpen, setUploadDialogOpen] = useState(false);
   const drawingIndexQuery = useDrawingIndexStatus(
@@ -445,6 +447,7 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
                           {indexSummary}
                         </p>
                       ) : null}
+                      {isAdmin ? (
                       <div className="flex flex-wrap items-center gap-2">
                         <Button
                           type="button"
@@ -458,6 +461,7 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
                           Delete upload
                         </Button>
                       </div>
+                      ) : null}
                     </div>
                   ) : null}
                 </div>

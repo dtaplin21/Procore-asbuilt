@@ -22,7 +22,14 @@ import logging
 import secrets
 
 logger = logging.getLogger("qcqa")
-from errors import Conflict, ProcoreNotConnected, ProcoreOAuthError, ProcoreOAuthStateInvalid, ProcoreTokenRefreshConflict
+from errors import (
+    Conflict,
+    ProcoreNotConnected,
+    ProcoreOAuthError,
+    ProcoreOAuthStateInvalid,
+    ProcoreTokenRefreshConflict,
+    Unauthenticated,
+)
 from observability.side_effects import log_side_effect_failed
 from models.models import Company
 from services.procore_connection_store import (
@@ -42,11 +49,16 @@ async def authorize_procore(
     request: Request,
     db: Session = Depends(get_db)
 ):
-    """Initiate Procore OAuth authorization flow"""
+    """Initiate Procore OAuth authorization flow for the signed-in application user."""
     from api.security import make_oauth_state
 
+    user = getattr(request.state, "user", None) or {}
+    uid = user.get("id") if isinstance(user, dict) else None
+    if not isinstance(uid, int):
+        raise Unauthenticated("Please sign in to this application.")
+
     oauth = ProcoreOAuth(db)
-    state = make_oauth_state()
+    state = make_oauth_state(uid)
     auth_url = oauth.get_authorization_url(state)
     return RedirectResponse(url=auth_url)
 
@@ -58,24 +70,28 @@ async def procore_oauth_callback(
     error: Optional[str] = Query(None),
     db: Session = Depends(get_db),
 ):
-    """Handle OAuth callback from Procore (DB persistence, no temp IDs)"""
-    from api.security import oauth_state_is_valid, scope_is_https, session_cookie_header
+    """Attach Procore tokens to the already signed-in application user."""
+    from api.security import parse_oauth_state, scope_is_https, session_cookie_header
+    from models.models import User
+    from services.accounts import session_payload_for_user
 
-    oauth = ProcoreOAuth(db)
+    signed_in = getattr(request.state, "user", None) or {}
+    uid = signed_in.get("id") if isinstance(signed_in, dict) else None
+    if not isinstance(uid, int):
+        raise Unauthenticated("Please sign in to this application.")
 
-    if not oauth_state_is_valid(state):
+    state_uid = parse_oauth_state(state)
+    if state_uid is None or state_uid != uid:
         raise ProcoreOAuthStateInvalid("Invalid state parameter")
 
     if error:
         raise ProcoreOAuthError(f"OAuth error: {error}")
 
-    # Exchange code -> token payload (does NOT store)
+    oauth = ProcoreOAuth(db)
     token_payload = await oauth.exchange_code_for_tokens(code)
+    attached = await oauth.attach_tokens_to_user(token_payload, uid)
 
-    # /me + /companies + persist default company connection
-    user = await oauth.sync_user_info(token_payload)
-
-    procore_user_id = str(user.get("procore_user_id", ""))
+    procore_user_id = str(attached.get("procore_user_id", ""))
 
     active_conn = get_active_connection(db, procore_user_id)
     active_company_id = cast(int, active_conn.company_id) if active_conn else None
@@ -87,17 +103,19 @@ async def procore_oauth_callback(
             procore_user_id=procore_user_id,
         )
 
+    account = db.get(User, uid)
+    if account is None:
+        raise Unauthenticated("Please sign in to this application.")
+
     base = f"{settings.frontend_public_url.rstrip('/')}/settings"
     response = RedirectResponse(url=f"{base}?procore_connected=true")
-    uid = user.get("internal_user_id")
-    if isinstance(uid, int):
-        response.headers.append(
-            "set-cookie",
-            session_cookie_header(
-                {"uid": uid, "procore_user_id": procore_user_id},
-                secure=scope_is_https(request.scope),
-            ),
-        )
+    response.headers.append(
+        "set-cookie",
+        session_cookie_header(
+            session_payload_for_user(account, procore_user_id=procore_user_id),
+            secure=scope_is_https(request.scope),
+        ),
+    )
     return response
 
 
@@ -389,14 +407,25 @@ async def get_project_team(
         team = await client.get_project_users(project_id, company_id)
         return team
 
-def _signed_out(body: dict, request: Request) -> JSONResponse:
-    from api.security import clear_session_cookie_header, scope_is_https
+def _keep_app_session(body: dict, request: Request, db: Session) -> JSONResponse:
+    """Disconnect Procore without clearing the application session cookie."""
+    from api.security import scope_is_https, session_cookie_header
+    from models.models import User
+    from services.accounts import session_payload_for_user
 
     response = JSONResponse(body)
-    response.headers.append(
-        "set-cookie",
-        clear_session_cookie_header(secure=scope_is_https(request.scope)),
-    )
+    signed_in = getattr(request.state, "user", None) or {}
+    uid = signed_in.get("id") if isinstance(signed_in, dict) else None
+    if isinstance(uid, int):
+        account = db.get(User, uid)
+        if account is not None:
+            response.headers.append(
+                "set-cookie",
+                session_cookie_header(
+                    session_payload_for_user(account),
+                    secure=scope_is_https(request.scope),
+                ),
+            )
     return response
 
 
@@ -430,7 +459,7 @@ async def disconnect_procore(
         row_status = getattr(idem_row, "status", None)
         cached_resp = dict(getattr(idem_row, "response_payload", None) or {})
         if row_status == "completed":
-            return _signed_out(cached_resp, request)
+            return _keep_app_session(cached_resp, request, db)
         if row_status == "in_progress":
             raise Conflict("Disconnect already in progress")
         from services.idempotency import reject_failed_replay
@@ -442,12 +471,12 @@ async def disconnect_procore(
         if not active:
             body = {"success": True, "message": "Disconnected from Procore"}
             finish_idempotent_operation(db, row_id=cast(int, idem_row.id), response_payload=body)
-            return _signed_out(body, request)
+            return _keep_app_session(body, request, db)
         company_id = cast(int, active.company_id)
 
     delete_connection(db, user_id, company_id)
 
     response = {"success": True, "message": "Disconnected from Procore"}
     finish_idempotent_operation(db, row_id=cast(int, idem_row.id), response_payload=response)
-    return _signed_out(response, request)
+    return _keep_app_session(response, request, db)
 

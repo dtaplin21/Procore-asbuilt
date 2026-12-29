@@ -35,9 +35,11 @@ if _BACKEND_ROOT not in sys.path:
 
 from config import settings  # noqa: E402
 from database import SessionLocal  # noqa: E402
-from models.models import Company, Project, User, UserCompany  # noqa: E402
+from models.models import Company, Project, User, UserCompany, UserSettings  # noqa: E402
+from services.accounts import set_user_password  # noqa: E402
 
 DEV_USER_EMAIL = "dev-seed@example.local"
+DEV_USER_PASSWORD = "dev-seed-password"
 DEV_COMPANY_PROCORE_ID = "dev-seed-company"
 DEV_PROJECTS: tuple[tuple[str, str], ...] = (
     ("Demo Tower A", "dev-seed-project-a"),
@@ -76,6 +78,9 @@ def seed() -> None:
             print(f"User already exists: {DEV_USER_EMAIL!r} (id={user.id})")
 
         uid = cast(int, user.id)
+        if db.query(UserSettings).filter(UserSettings.user_id == uid).one_or_none() is None:
+            db.add(UserSettings(user_id=uid))
+            db.flush()
         uc = (
             db.query(UserCompany)
             .filter(
@@ -120,6 +125,8 @@ def seed() -> None:
             print(f"  Created project: {name!r} (id={p.id})")
 
         db.commit()
+        set_user_password(db, user, DEV_USER_PASSWORD)
+        print(f"Dev user password set for {DEV_USER_EMAIL!r}.")
         print("Dev seed complete.")
     except Exception:
         db.rollback()

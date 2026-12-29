@@ -44,6 +44,7 @@ import {
   pollWhileInspectionRunsActive,
 } from "@/lib/inspection-runs/active_run";
 import { formatEvidenceUploadToastDescription } from "@/lib/inspection-runs/upload_toast";
+import { useAuth } from "@/contexts/auth_context";
 
 export type InspectionRunsPanelProps = {
   projectId: number;
@@ -68,6 +69,7 @@ export default function InspectionRunsPanel({
   onFocusOverlay,
 }: InspectionRunsPanelProps) {
   const queryClient = useQueryClient();
+  const { isAdmin } = useAuth();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [selectedEvidenceId, setSelectedEvidenceId] = useState<number | null>(null);
   const [pendingEvidenceFile, setPendingEvidenceFile] = useState<File | null>(null);
@@ -484,7 +486,7 @@ export default function InspectionRunsPanel({
               onSelect={(runId) => {
                 onSelectRun?.(selectedRunId === runId ? null : runId);
               }}
-              onDelete={handleDeleteRun}
+              onDelete={isAdmin ? handleDeleteRun : undefined}
               deletePending={deletePending}
               onReindex={handleReindexRun}
               onRematch={handleRematchRun}

@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from typing import List, Optional, cast
 
 from api.dependencies import get_db
-from api.security import company_ids_for_user
+from api.security import company_ids_for_user, require_company_role
 from config import settings
 from services.drawing_workspace import drawing_file_api_path, serialize_drawing_for_workspace
 from services.drawing_render_jobs import enqueue_drawing_render_job
@@ -221,12 +221,15 @@ def list_project_drawings(
 def delete_project_drawing(
     project_id: int,
     drawing_id: int,
+    request: Request,
     db: Session = Depends(get_db),
 ):
     """Hard-delete a drawing and its local files. Related DB rows cascade or are cleared per FK rules."""
     storage = StorageService(db)
-    if storage.get_project(project_id) is None:
+    project = storage.get_project(project_id)
+    if project is None:
         raise ProjectNotFound("Project not found", details={"project_id": project_id})
+    require_company_role(request, db, int(project.company_id), {"admin"})
     storage.delete_drawing_hard(project_id, drawing_id)
 
 

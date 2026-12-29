@@ -21,6 +21,7 @@ from api.routes import (
     procore_auth,
     procore_inspection_links,
     procore_writeback,
+    auth,
     drawings,
     drawing_files,
     drawing_markups,
@@ -93,6 +94,7 @@ app.include_router(procore.router)
 app.include_router(procore_auth.router)
 app.include_router(procore_inspection_links.router)
 app.include_router(procore_writeback.router)
+app.include_router(auth.router)
 app.include_router(drawings.router)
 app.include_router(drawing_files.router)
 app.include_router(drawing_markups.router)

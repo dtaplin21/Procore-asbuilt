@@ -10,6 +10,8 @@ import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/app-sidebar";
 import { TouchTabBar } from "@/components/mobile/touch_tab_bar";
 import { ActiveProjectProvider } from "@/contexts/active_project_context";
+import { AuthProvider, useAuth } from "@/contexts/auth_context";
+import AuthPage from "@/pages/auth";
 import { useNetworkReconnect } from "@/hooks/use_network_reconnect";
 import { useTouchLayout } from "@/hooks/use_touch_layout";
 import Dashboard from "@/pages/dashboard";
@@ -157,7 +159,7 @@ function NetworkReconnectBridge() {
   return null;
 }
 
-function App() {
+function AuthenticatedApp() {
   const [procoreConnection, setProcoreConnection] = useState<ProcoreConnection>({
     syncStatus: "idle",
     connected: false,
@@ -314,57 +316,82 @@ function App() {
   const touchLayout = useTouchLayout();
 
   return (
+    <>
+      <NetworkReconnectBridge />
+      <ActiveProjectProvider>
+        <TooltipProvider>
+          <SidebarProvider style={sidebarStyle as React.CSSProperties}>
+            <div className="flex h-dvh w-full" data-touch-layout={touchLayout ? "true" : "false"}>
+              {touchLayout ? null : (
+                <AppSidebar 
+                  procoreConnection={procoreConnection} 
+                  onProcoreSync={handleProcoreSync}
+                />
+              )}
+              <div className="flex flex-col flex-1 min-w-0">
+                <header
+                  className="sticky top-0 z-50 flex h-14 items-center justify-between gap-4 border-b bg-background/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/60"
+                  style={touchLayout ? { paddingTop: "env(safe-area-inset-top)", height: "calc(3.5rem + env(safe-area-inset-top))" } : undefined}
+                >
+                  {touchLayout ? (
+                    <span className="text-base font-semibold">QC/QA</span>
+                  ) : (
+                    <SidebarTrigger data-testid="button-sidebar-toggle" />
+                  )}
+                </header>
+                <ProcoreReconnectBanner />
+                <AiDegradedBanner />
+                <main
+                  className="flex-1 overflow-auto bg-muted/30"
+                  style={touchLayout ? { paddingBottom: "calc(4.5rem + env(safe-area-inset-bottom))" } : undefined}
+                >
+                  <ErrorBoundary resetKey="app-shell">
+                  <Router 
+                    procoreConnection={procoreConnection}
+                    onProcoreSync={handleProcoreSync}
+                    onConnectProcore={handleConnectProcore}
+                    onDisconnectProcore={handleDisconnectProcore}
+                    procoreUserId={procoreUserId}
+                    activeCompanyId={activeCompanyId}
+                    onRefreshProcoreStatus={refreshProcoreStatus}
+                    onInvalidateCompanyScopedData={invalidateCompanyScopedData}
+                  />
+                  </ErrorBoundary>
+                </main>
+                {touchLayout ? <TouchTabBar /> : null}
+              </div>
+            </div>
+          </SidebarProvider>
+          <Toaster />
+        </TooltipProvider>
+      </ActiveProjectProvider>
+    </>
+  );
+}
+
+function AppGate() {
+  const { loading, authRequired, authenticated } = useAuth();
+  if (loading) {
+    return (
+      <div className="flex min-h-dvh items-center justify-center bg-muted/30 text-sm text-muted-foreground">
+        Checking sign-in…
+      </div>
+    );
+  }
+  if (authRequired && !authenticated) {
+    return <AuthPage />;
+  }
+  return <AuthenticatedApp />;
+}
+
+function App() {
+  return (
     <ThemeProvider>
       <BrowserRouter>
         <QueryClientProvider client={queryClient}>
-          <NetworkReconnectBridge />
-          <ActiveProjectProvider>
-            <TooltipProvider>
-              <SidebarProvider style={sidebarStyle as React.CSSProperties}>
-                <div className="flex h-dvh w-full" data-touch-layout={touchLayout ? "true" : "false"}>
-                  {touchLayout ? null : (
-                    <AppSidebar 
-                      procoreConnection={procoreConnection} 
-                      onProcoreSync={handleProcoreSync}
-                    />
-                  )}
-                  <div className="flex flex-col flex-1 min-w-0">
-                    <header
-                      className="sticky top-0 z-50 flex h-14 items-center justify-between gap-4 border-b bg-background/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/60"
-                      style={touchLayout ? { paddingTop: "env(safe-area-inset-top)", height: "calc(3.5rem + env(safe-area-inset-top))" } : undefined}
-                    >
-                      {touchLayout ? (
-                        <span className="text-base font-semibold">QC/QA</span>
-                      ) : (
-                        <SidebarTrigger data-testid="button-sidebar-toggle" />
-                      )}
-                    </header>
-                    <ProcoreReconnectBanner />
-                    <AiDegradedBanner />
-                    <main
-                      className="flex-1 overflow-auto bg-muted/30"
-                      style={touchLayout ? { paddingBottom: "calc(4.5rem + env(safe-area-inset-bottom))" } : undefined}
-                    >
-                      <ErrorBoundary resetKey="app-shell">
-                      <Router 
-                        procoreConnection={procoreConnection}
-                        onProcoreSync={handleProcoreSync}
-                        onConnectProcore={handleConnectProcore}
-                        onDisconnectProcore={handleDisconnectProcore}
-                        procoreUserId={procoreUserId}
-                        activeCompanyId={activeCompanyId}
-                        onRefreshProcoreStatus={refreshProcoreStatus}
-                        onInvalidateCompanyScopedData={invalidateCompanyScopedData}
-                      />
-                      </ErrorBoundary>
-                    </main>
-                    {touchLayout ? <TouchTabBar /> : null}
-                  </div>
-                </div>
-              </SidebarProvider>
-              <Toaster />
-            </TooltipProvider>
-          </ActiveProjectProvider>
+          <AuthProvider>
+            <AppGate />
+          </AuthProvider>
         </QueryClientProvider>
       </BrowserRouter>
     </ThemeProvider>

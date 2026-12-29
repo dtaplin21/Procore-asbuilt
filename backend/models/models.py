@@ -13,6 +13,9 @@ class User(Base):
     
     id = Column(Integer, primary_key=True, index=True)
     email = Column(String, unique=True, index=True, nullable=False)
+    password_hash = Column(Text, nullable=True)
+    password_updated_at = Column(DateTime(timezone=True), nullable=True)
+    session_version = Column(Integer, nullable=False, default=1, server_default="1")
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
     
     # Relationships
@@ -93,12 +96,13 @@ class UserCompany(Base):
     __tablename__ = "user_companies"
     __table_args__ = (
         UniqueConstraint("user_id", "company_id", name="uq_user_companies_user_company"),
+        CheckConstraint("role IN ('admin','member')", name="ck_user_companies_role"),
     )
 
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     company_id = Column(Integer, ForeignKey("companies.id"), nullable=False)
-    role = Column(String, default="member")  # admin, member, etc.
+    role = Column(String, nullable=False, default="member", server_default="member")
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
     
     # Relationships

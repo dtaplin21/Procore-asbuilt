@@ -177,6 +177,10 @@ class Conflict(AppError):
     status_code, code, default_message = 409, "CONFLICT", "This conflicts with the current state."
 
 
+class RateLimited(AppError):
+    status_code, code, default_message = 429, "RATE_LIMITED", "Too many attempts. Try again later."
+
+
 class DomainValidationError(AppError):
     status_code, code, default_message = 422, "VALIDATION_ERROR", "Some fields are invalid."
 

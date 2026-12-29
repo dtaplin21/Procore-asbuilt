@@ -34,7 +34,7 @@ describe("handleGlobalApiError", () => {
     });
     expect(handleGlobalApiError(err)).toBe(true);
     expect(removeItem).toHaveBeenCalledWith("procore_user_id");
-    expect(assign).toHaveBeenCalledWith("/settings");
+    expect(assign).toHaveBeenCalledWith("/");
 
     // Debounced — second call does not redirect again immediately.
     handleGlobalApiError(err);

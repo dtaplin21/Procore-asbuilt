@@ -7,10 +7,11 @@ from errors import Conflict, DrawingNotFound, InspectionRunNotFound, NotFound, P
 import logging
 from typing import Optional, cast
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.orm import Session
 
 from api.dependencies import get_db, get_idempotency_key
+from api.security import require_company_role
 from services.idempotency import (
     begin_idempotent_operation,
     fail_idempotent_operation,
@@ -353,10 +354,15 @@ def reprocess_inspection_run_route(
 def delete_inspection_run(
     project_id: int,
     run_id: int,
+    request: Request,
     db: Session = Depends(get_db),
 ) -> dict[str, bool]:
     """Delete an inspection run, its evidence file, overlays, and pipeline data."""
     storage = StorageService(db)
+    project = storage.get_project(project_id)
+    if project is None:
+        raise ProjectNotFound("Project not found")
+    require_company_role(request, db, int(project.company_id), {"admin"})
     _ensure_project_exists(storage, project_id)
 
     deleted = delete_inspection_run_from_project(

@@ -1,10 +1,11 @@
 from errors import NotFound, ProjectNotFound
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.orm import Session
 
 from api.dependencies import get_db
+from api.security import require_company_role
 from services.storage import StorageService
 from models.schemas import (
     EvidenceRecordCreate,
@@ -94,9 +95,14 @@ def update_evidence_record(
 def delete_evidence_record(
     project_id: int,
     evidence_id: int,
+    request: Request,
     db: Session = Depends(get_db),
 ):
     storage = StorageService(db)
+    project = storage.get_project(project_id)
+    if project is None:
+        raise ProjectNotFound("Project not found")
+    require_company_role(request, db, int(project.company_id), {"admin"})
 
     deleted = storage.delete_evidence_record(project_id=project_id, evidence_id=evidence_id)
     if not deleted:

@@ -27,6 +27,7 @@ import {
   useRematchInspectionRun,
 } from "@/hooks/use-inspection-runs";
 import { toast } from "@/hooks/use-toast";
+import { useAuth } from "@/contexts/auth_context";
 import { replaceDashboardProjectIdInUrl } from "@/lib/active_project";
 import {
   hasActiveInspectionRun,
@@ -47,6 +48,7 @@ function dashboardHrefForProject(projectId: number | null): string {
 export default function Inspections() {
   const [, setLocation] = useLocation();
   const { projectId: selectedProjectId, projectName } = useActiveProject();
+  const { isAdmin } = useAuth();
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
 
@@ -345,7 +347,7 @@ export default function Inspections() {
               key={run.id}
               run={run}
               projectId={String(selectedProjectId)}
-              onDelete={handleDeleteRun}
+              onDelete={isAdmin ? handleDeleteRun : undefined}
               deletePending={deletePending}
               onReindex={handleReindexRun}
               onRematch={handleRematchRun}

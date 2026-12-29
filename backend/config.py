@@ -122,9 +122,10 @@ class Settings(BaseSettings):
     redis_url: Optional[str] = None
     #: ``development`` | ``production`` — use ``production`` on Render. Gates dev-only DB TLS workarounds.
     app_env: str = Field(default="development", description="APP_ENV")
-    #: Application sign-in gate. false (beta default) lets anyone read project data.
-    #: AUTH_REQUIRED=true requires a session for this application. It does not require Procore.
-    auth_required: bool = Field(default=False, description="AUTH_REQUIRED")
+    #: Application sign-in gate. true requires a session before any product API.
+    #: AUTH_REQUIRED=false is only for local beta and the existing test suite.
+    #: It does not require Procore.
+    auth_required: bool = Field(default=True, description="AUTH_REQUIRED")
     #: Signs the session cookie and OAuth state. Set SESSION_SECRET in production.
     session_secret: str = Field(default="dev-session-secret", description="SESSION_SECRET")
     #: DEV ONLY: skip Postgres server certificate verification (fixes some macOS/Python↔cloud DB TLS issues).
@@ -587,6 +588,22 @@ _CAPACITOR_CORS_ORIGINS = (
     "capacitor://localhost",
     "https://localhost",
 )
+
+_LOCAL_API_HOSTS = {"localhost", "127.0.0.1", "::1"}
+
+
+def local_request_origins() -> list[str]:
+    """Browser and Capacitor origins that may call a local API host."""
+    return list(_DEV_CORS_ORIGINS) + list(_CAPACITOR_CORS_ORIGINS)
+
+
+def request_host_is_local(host: str) -> bool:
+    name = host.split("%", 1)[0].strip().lower()
+    if name.startswith("[") and "]" in name:
+        name = name[1 : name.index("]")]
+    elif name.count(":") == 1:
+        name = name.split(":", 1)[0]
+    return name in _LOCAL_API_HOSTS
 
 
 def cors_allowed_origins() -> list[str]:

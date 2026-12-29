@@ -365,3 +365,101 @@ class ProcoreOAuth:
             "last_synced_at": datetime.utcnow().isoformat(),
         }
 
+    async def attach_tokens_to_user(
+        self, token_payload: Dict[str, Any], user_id: int
+    ) -> Dict[str, Any]:
+        """Persist Procore tokens for an already signed-in application user.
+
+        Does not create or switch the application identity from the Procore email.
+        """
+        from models.models import User, UserCompany
+
+        account = self.db.get(User, user_id)
+        if account is None:
+            raise ProcoreOAuthError(message="Sign in to this application before connecting Procore.")
+
+        access_token = token_payload["access_token"]
+        user_info = await self.get_user_info(access_token)
+        procore_user_id = str(user_info["id"])
+        api_base = procore_api_base_url()
+
+        try:
+            async with httpx.AsyncClient(timeout=30.0) as client:
+                companies_response = await client.get(
+                    f"{api_base}/rest/v1.0/companies",
+                    headers={
+                        "Authorization": f"Bearer {access_token}",
+                        "Content-Type": "application/json",
+                    },
+                )
+                raise_for_procore_status(companies_response, endpoint="/companies", method="GET")
+                companies = companies_response.json()
+                company_ids = [str(c["id"]) for c in companies]
+        except httpx.RequestError as e:
+            raise ExternalServiceError(
+                message="Failed to reach Procore",
+                details={"upstream": "procore", "endpoint": "/companies", "method": "GET"},
+            ) from e
+
+        internal_company_id: Optional[int] = None
+        for c in companies:
+            procore_company_id = str(c["id"])
+            name = c.get("name") or f"Procore Company {procore_company_id}"
+            row = (
+                self.db.query(Company)
+                .filter(Company.procore_company_id == procore_company_id)
+                .first()
+            )
+            if not row:
+                row = Company(name=name, procore_company_id=procore_company_id)
+                self.db.add(row)
+                self.db.flush()
+            if internal_company_id is None:
+                internal_company_id = cast(int, row.id)
+
+        if internal_company_id is None:
+            raise ProcoreOAuthError(message="No Procore companies found")
+
+        for company_row in (
+            self.db.query(Company)
+            .filter(Company.procore_company_id.in_(company_ids))
+            .all()
+        ):
+            link = (
+                self.db.query(UserCompany)
+                .filter(
+                    UserCompany.user_id == account.id,
+                    UserCompany.company_id == company_row.id,
+                )
+                .first()
+            )
+            if link is None:
+                self.db.add(
+                    UserCompany(
+                        user_id=account.id,
+                        company_id=company_row.id,
+                        role="member",
+                    )
+                )
+        self.db.flush()
+
+        upsert_connection(
+            db=self.db,
+            company_id=internal_company_id,
+            procore_user_id=procore_user_id,
+            access_token=token_payload["access_token"],
+            refresh_token=token_payload["refresh_token"],
+            token_expires_at=token_payload["expires_at"],
+            token_type=token_payload.get("token_type", "Bearer"),
+            scope=token_payload.get("scope"),
+            make_active=True,
+        )
+
+        return {
+            "procore_user_id": procore_user_id,
+            "internal_user_id": int(account.id),
+            "email": account.email,
+            "procore_email": user_info.get("email", ""),
+            "company_ids": company_ids,
+        }
+

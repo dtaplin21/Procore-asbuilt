@@ -18,6 +18,7 @@ import { toast } from "@/hooks/use-toast";
 import { fetchProjectDrawings, projectDrawingsQueryKey } from "@/lib/api/drawings";
 import { fetchProjectDashboardSummary } from "@/lib/api/projects";
 import { buildWorkspaceUrl } from "@/lib/workspace-links";
+import { useAuth } from "@/contexts/auth_context";
 
 export default function DrawingLibraryPage() {
   const params = useParams<{ projectId: string }>();
@@ -25,6 +26,7 @@ export default function DrawingLibraryPage() {
   const parsedProjectId = Number(projectId);
   const isValidProject = Number.isFinite(parsedProjectId);
   const queryClient = useQueryClient();
+  const { isAdmin } = useAuth();
 
   const [deleteTarget, setDeleteTarget] = useState<ProjectDrawingCandidate | null>(
     null
@@ -146,6 +148,7 @@ export default function DrawingLibraryPage() {
                 className="relative h-full overflow-hidden transition-colors hover:border-primary/50 hover:bg-primary-soft/40"
                 data-testid={`drawing-library-row-${drawing.id}`}
               >
+                {isAdmin ? (
                 <div className="absolute right-1 top-1 z-10">
                   <Button
                     type="button"
@@ -163,6 +166,7 @@ export default function DrawingLibraryPage() {
                     <Trash2 className="h-4 w-4" />
                   </Button>
                 </div>
+                ) : null}
                 <Link href={workspaceHref} className="block min-h-[5rem] pr-8">
                   <CardHeader className="pb-2 space-y-2 pr-2">
                     <CardTitle className="text-base font-medium truncate pr-2">

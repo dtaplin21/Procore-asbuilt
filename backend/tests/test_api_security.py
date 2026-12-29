@@ -50,7 +50,13 @@ def test_member_cannot_open_another_companys_project(
     from api.security import COOKIE_NAME, dump_session
 
     other = Company(name="Other Co", procore_company_id=f"pc-{uuid.uuid4().hex[:8]}")
-    outsider = User(email=f"outsider-{uuid.uuid4().hex[:8]}@example.com")
+    from services.passwords import hash_password
+
+    outsider = User(
+        email=f"outsider-{uuid.uuid4().hex[:8]}@example.com",
+        password_hash=hash_password("correct-horse"),
+        session_version=1,
+    )
     db_session.add_all([other, outsider])
     db_session.flush()
     db_session.add(
@@ -78,7 +84,7 @@ def test_member_cannot_open_another_companys_project(
 def test_oauth_state_expires_and_rejects_tampering() -> None:
     from api.security import make_oauth_state, oauth_state_is_valid
 
-    state = make_oauth_state()
+    state = make_oauth_state(7)
     assert oauth_state_is_valid(state) is True
     assert oauth_state_is_valid(state + "x") is False
     assert oauth_state_is_valid("1.nonce.sig") is False
@@ -87,11 +93,12 @@ def test_oauth_state_expires_and_rejects_tampering() -> None:
 def test_session_cookie_round_trip() -> None:
     from api.security import dump_session, load_session
 
-    token = dump_session({"uid": 7, "procore_user_id": "42"})
+    token = dump_session({"uid": 7, "procore_user_id": "42", "sv": 1})
     loaded = load_session(token)
     assert loaded is not None
     assert loaded["uid"] == 7
     assert loaded["procore_user_id"] == "42"
+    assert loaded["sv"] == 1
     assert load_session(token + "x") is None
 
 
@@ -142,7 +149,13 @@ def test_session_remembers_the_signed_in_procore_user(
     from models.models import ProcoreConnection
 
     procore_user_id = uuid.uuid4().hex[:12]
-    user = User(email=f"persist-{uuid.uuid4().hex[:8]}@example.com")
+    from services.passwords import hash_password
+
+    user = User(
+        email=f"persist-{uuid.uuid4().hex[:8]}@example.com",
+        password_hash=hash_password("correct-horse"),
+        session_version=1,
+    )
     db_session.add(user)
     db_session.flush()
     db_session.add(
@@ -176,8 +189,10 @@ def test_session_remembers_the_signed_in_procore_user(
 
         anonymous = TestClient(app)
         signed_out = anonymous.get("/api/procore/session")
-        assert signed_out.status_code == 200
-        assert signed_out.json()["connected"] is False
+        assert signed_out.status_code == 401
+        probe = anonymous.get("/api/auth/session")
+        assert probe.status_code == 200
+        assert probe.json()["authenticated"] is False
     finally:
         settings.auth_required = previous_auth
         settings.app_env = previous_env

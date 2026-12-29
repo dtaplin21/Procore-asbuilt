@@ -3,7 +3,7 @@
 ``AUTH_REQUIRED`` is the switch for this application. When it is false, anyone
 can read project data. When it is true, a missing session for this application
 is rejected. Procore is a separate, optional connection and is never required
-to view data. Development with the switch on and no cookie acts as the local user.
+to view data.
 """
 
 from __future__ import annotations
@@ -16,42 +16,63 @@ import re
 import time
 from base64 import urlsafe_b64decode, urlsafe_b64encode
 from typing import Any
+from urllib.parse import urlparse
 
 from fastapi import Query
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from config import settings
+from config import (
+    cors_allowed_origins,
+    local_request_origins,
+    request_host_is_local,
+    settings,
+)
 
 logger = logging.getLogger("qcqa.auth")
 
 COOKIE_NAME = "qc_session"
 # Kept until the person signs out. Browsers drop a cookie older than about 400 days.
 SESSION_MAX_AGE = 400 * 24 * 60 * 60
+SESSION_SLIDE_REMAINING = 30 * 24 * 60 * 60
 OAUTH_STATE_MAX_AGE = 10 * 60
+MUTATING_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
 _PROJECT_PATH = re.compile(r"^/api/projects/(\d+)(?:/|$)")
 _DRAWING_PATH = re.compile(r"^/api/drawings/(\d+)(?:/|$)")
 _MARKUP_PATH = re.compile(r"^/api/markups/(\d+)(?:/|$)")
 _INSPECTION_PATH = re.compile(r"^/api/inspections/([^/]+)(?:/|$)")
 _DISCREPANCY_PATH = re.compile(r"^/api/discrepancies/(\d+)(?:/|$)")
+_OBJECT_ID_PATH = re.compile(r"^/api/objects/([^/]+)$")
+_RFI_ID_PATH = re.compile(r"^/api/rfis/([^/]+)$")
+_SUBMITTAL_ID_PATH = re.compile(r"^/api/submittals/([^/]+)$")
 _PROJECT_QUERY_PATHS = (
     "/api/objects",
     "/api/rfis",
     "/api/submittals",
     "/api/dashboard",
 )
+_UNSCOPED_LIST_PATHS = {
+    "/api/objects",
+    "/api/rfis",
+    "/api/submittals",
+    "/api/dashboard/stats",
+}
 
 PUBLIC_PATHS = {
-    "/",
     "/health",
-    "/api/procore/oauth/authorize",
-    "/api/procore/oauth/callback",
+    "/api/auth/signup",
+    "/api/auth/signin",
+    "/api/auth/signout",
 }
-# Missing cookie returns "not signed in" instead of 401, so the screen can check quietly.
+# Missing cookie returns a quiet probe instead of 401.
 OPTIONAL_AUTH_PATHS = {
-    "/api/procore/session",
+    "/api/auth/session",
+}
+CSRF_ALWAYS_PATHS = {
+    "/api/auth/signup",
+    "/api/auth/signin",
 }
 
 
@@ -64,6 +85,7 @@ def dump_session(payload: dict[str, Any]) -> str:
         {
             "uid": payload.get("uid"),
             "procore_user_id": payload.get("procore_user_id"),
+            "sv": int(payload.get("sv") or 1),
             "exp": int(time.time()) + SESSION_MAX_AGE,
         }
     ).encode()
@@ -87,28 +109,35 @@ def load_session(token: str) -> dict[str, Any] | None:
     return data
 
 
-def make_oauth_state() -> str:
+def make_oauth_state(uid: int) -> str:
     issued = str(int(time.time()))
     from secrets import token_urlsafe
 
     nonce = token_urlsafe(16)
-    body = f"{issued}.{nonce}".encode()
-    return f"{issued}.{nonce}.{_signature(body)}"
+    body = f"{issued}.{nonce}.{int(uid)}".encode()
+    return f"{issued}.{nonce}.{int(uid)}.{_signature(body)}"
+
+
+def parse_oauth_state(state: str) -> int | None:
+    parts = state.split(".")
+    if len(parts) != 4:
+        return None
+    issued, nonce, uid_text, sig = parts
+    body = f"{issued}.{nonce}.{uid_text}".encode()
+    if not hmac.compare_digest(_signature(body), sig):
+        return None
+    try:
+        age = int(time.time()) - int(issued)
+        uid = int(uid_text)
+    except ValueError:
+        return None
+    if not (0 <= age <= OAUTH_STATE_MAX_AGE):
+        return None
+    return uid
 
 
 def oauth_state_is_valid(state: str) -> bool:
-    parts = state.split(".")
-    if len(parts) != 3:
-        return False
-    issued, nonce, sig = parts
-    body = f"{issued}.{nonce}".encode()
-    if not hmac.compare_digest(_signature(body), sig):
-        return False
-    try:
-        age = int(time.time()) - int(issued)
-    except ValueError:
-        return False
-    return 0 <= age <= OAUTH_STATE_MAX_AGE
+    return parse_oauth_state(state) is not None
 
 
 def procore_actor(request: Request, user_id: str | None = Query(None)) -> str:
@@ -179,6 +208,51 @@ def read_cookie(scope: Scope) -> str | None:
     return None
 
 
+def _header_map(scope: Scope) -> dict[str, str]:
+    headers: dict[str, str] = {}
+    for key, value in scope.get("headers") or []:
+        headers[key.decode("latin1").lower()] = value.decode("latin1")
+    return headers
+
+
+def request_origin(scope: Scope) -> str | None:
+    headers = _header_map(scope)
+    origin = (headers.get("origin") or "").strip().rstrip("/")
+    if origin:
+        return origin
+    referer = (headers.get("referer") or "").strip()
+    if not referer:
+        return None
+    parsed = urlparse(referer)
+    if not parsed.scheme or not parsed.netloc:
+        return None
+    return f"{parsed.scheme}://{parsed.netloc}".rstrip("/")
+
+
+def origin_is_allowed(scope: Scope) -> bool:
+    origin = request_origin(scope)
+    if not origin:
+        return False
+    allowed = {item.rstrip("/") for item in cors_allowed_origins()}
+    if origin in allowed:
+        return True
+    host = _header_map(scope).get("host") or ""
+    if request_host_is_local(host) and origin in {
+        item.rstrip("/") for item in local_request_origins()
+    }:
+        return True
+    return False
+
+
+def csrf_required(scope: Scope, path: str) -> bool:
+    method = (scope.get("method") or "GET").upper()
+    if method not in MUTATING_METHODS:
+        return False
+    if path in CSRF_ALWAYS_PATHS:
+        return True
+    return read_cookie(scope) is not None
+
+
 def _json_error(status: int, code: str, message: str) -> JSONResponse:
     return JSONResponse(
         status_code=status,
@@ -186,13 +260,12 @@ def _json_error(status: int, code: str, message: str) -> JSONResponse:
     )
 
 
-def _local_session(db) -> dict[str, Any] | None:
-    from services.project_store import ensure_local_company, ensure_local_user_for_company
-
-    company = ensure_local_company(db)
-    user = ensure_local_user_for_company(db, int(company.id))
-    db.commit()
-    return {"uid": int(user.id)}
+def session_matches_user(user, payload: dict[str, Any]) -> bool:
+    cookie_sv = payload.get("sv")
+    if not isinstance(cookie_sv, int):
+        return False
+    user_sv = int(getattr(user, "session_version", 1) or 1)
+    return cookie_sv == user_sv
 
 
 def _user_for_session(db, payload: dict[str, Any]):
@@ -201,7 +274,12 @@ def _user_for_session(db, payload: dict[str, Any]):
     uid = payload.get("uid")
     if not isinstance(uid, int):
         return None
-    return db.get(User, uid)
+    user = db.get(User, uid)
+    if user is None or not session_matches_user(user, payload):
+        return None
+    if not getattr(user, "password_hash", None):
+        return None
+    return user
 
 
 def company_ids_for_user(db, user_id: int) -> list[int]:
@@ -220,6 +298,49 @@ def user_can_access_company(db, user_id: int, company_id: int) -> bool:
         .first()
     )
     return row is not None
+
+
+def role_for_user_company(db, user_id: int, company_id: int) -> str | None:
+    from models.models import UserCompany
+
+    row = (
+        db.query(UserCompany)
+        .filter(UserCompany.user_id == user_id, UserCompany.company_id == company_id)
+        .first()
+    )
+    if row is None:
+        return None
+    role = (row.role or "").strip().lower()
+    if role not in ("admin", "member"):
+        return None
+    return role
+
+
+def require_company_membership(request: Request, db, company_id: int) -> None:
+    """Reject a signed-in caller who is not a member of ``company_id``."""
+    from errors import Forbidden
+
+    if not settings.auth_required:
+        return
+    user = getattr(request.state, "user", None) or {}
+    uid = user.get("id") if isinstance(user, dict) else None
+    if not isinstance(uid, int) or not user_can_access_company(db, uid, company_id):
+        raise Forbidden("You don't have access to this.")
+
+
+def require_company_role(request: Request, db, company_id: int, allowed: set[str]) -> None:
+    """Reject a signed-in caller whose company role is missing or not allowed."""
+    from errors import Forbidden
+
+    if not settings.auth_required:
+        return
+    user = getattr(request.state, "user", None) or {}
+    uid = user.get("id") if isinstance(user, dict) else None
+    if not isinstance(uid, int):
+        raise Forbidden("You don't have access to this.")
+    role = role_for_user_company(db, uid, company_id)
+    if role not in allowed:
+        raise Forbidden("You don't have access to this.")
 
 
 def _project_company_id(db, project_id: int) -> int | None:
@@ -278,18 +399,6 @@ def _company_for_discrepancy(db, discrepancy_id: int) -> int | None:
     return int(row.company_id)
 
 
-def require_company_membership(request: Request, db, company_id: int) -> None:
-    """Reject a signed-in caller who is not a member of ``company_id``."""
-    from errors import Forbidden
-
-    if not settings.auth_required:
-        return
-    user = getattr(request.state, "user", None) or {}
-    uid = user.get("id") if isinstance(user, dict) else None
-    if not isinstance(uid, int) or not user_can_access_company(db, uid, company_id):
-        raise Forbidden("You don't have access to this.")
-
-
 def company_id_for_path(db, path: str, query: str) -> int | None:
     """Company that owns the resource, or None when the path is not tenant-scoped."""
     match = _PROJECT_PATH.match(path)
@@ -325,80 +434,39 @@ def company_id_for_path(db, path: str, query: str) -> int | None:
     return None
 
 
+def unmapped_tenant_denial(path: str, query: str) -> tuple[int, str, str] | None:
+    """Close placeholder catalog holes that cannot be mapped to a company."""
+    if not settings.auth_required:
+        return None
+    if path in _UNSCOPED_LIST_PATHS and _query_int(query, "project_id") is None:
+        return (403, "FORBIDDEN", "You don't have access to this.")
+    if (
+        _OBJECT_ID_PATH.match(path)
+        or _RFI_ID_PATH.match(path)
+        or _SUBMITTAL_ID_PATH.match(path)
+    ):
+        return (404, "NOT_FOUND", "Not found.")
+    return None
+
+
+def _is_image_request(path: str) -> bool:
+    return path.endswith("/file") or "/pages/" in path
+
+
+def _should_slide_session(payload: dict[str, Any], path: str) -> bool:
+    if _is_image_request(path):
+        return False
+    remaining = int(payload.get("exp") or 0) - int(time.time())
+    return remaining < SESSION_SLIDE_REMAINING
+
+
 class SessionAuthMiddleware:
     def __init__(self, app: ASGIApp):
         self.app = app
 
-    async def _attach_existing_session(self, scope: Scope) -> None:
-        """Remember a cookie when the gate is open. A missing cookie stays anonymous."""
-        token = read_cookie(scope)
-        if not token:
-            return
-        payload = load_session(token)
-        if not payload:
-            return
-        from database import SessionLocal
-
-        db = SessionLocal()
-        try:
-            user = _user_for_session(db, payload)
-            if user is None:
-                return
-            state = scope.setdefault("state", {})
-            state["user"] = {"id": int(user.id), "email": user.email}
-            state["auth_session"] = payload
-        finally:
-            db.close()
-
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http":
-            await self.app(scope, receive, send)
-            return
-        if not settings.auth_required:
-            await self._attach_existing_session(scope)
-            await self.app(scope, receive, send)
-            return
-
-        path = scope.get("path") or ""
-        if path in PUBLIC_PATHS or path.startswith("/api/procore/oauth/"):
-            await self.app(scope, receive, send)
-            return
-
-        from database import SessionLocal
-
-        db = SessionLocal()
-        set_cookie: str | None = None
-        try:
-            token = read_cookie(scope)
-            payload = load_session(token) if token else None
-            if payload is None and settings.app_env != "production":
-                payload = _local_session(db)
-                if payload is not None:
-                    set_cookie = session_cookie_header(payload, secure=scope_is_https(scope))
-            user = _user_for_session(db, payload) if payload else None
-            if user is None and path not in OPTIONAL_AUTH_PATHS:
-                response = _json_error(401, "UNAUTHENTICATED", "Please sign in to this application.")
-                await response(scope, receive, send)
-                return
-
-            if user is not None:
-                company_id = company_id_for_path(db, path, scope.get("query_string", b"").decode())
-                if company_id is not None and not user_can_access_company(db, int(user.id), company_id):
-                    response = _json_error(403, "FORBIDDEN", "You don't have access to this.")
-                    await response(scope, receive, send)
-                    return
-
-                state = scope.setdefault("state", {})
-                state["user"] = {"id": int(user.id), "email": user.email}
-                state["auth_session"] = payload
-                if path.endswith("/file") or "/pages/" in path:
-                    logger.info(
-                        "file_read",
-                        extra={"path": path, "user_id": int(user.id)},
-                    )
-        finally:
-            db.close()
-
+    async def _send_with_cookie(
+        self, scope: Scope, receive: Receive, send: Send, set_cookie: str | None
+    ) -> None:
         if set_cookie is None:
             await self.app(scope, receive, send)
             return
@@ -411,3 +479,104 @@ class SessionAuthMiddleware:
             await send(message)
 
         await self.app(scope, receive, send_with_cookie)
+
+    async def _attach_existing_session(self, scope: Scope) -> str | None:
+        """Remember a cookie when the gate is open. A missing cookie stays anonymous."""
+        token = read_cookie(scope)
+        if not token:
+            return None
+        payload = load_session(token)
+        if not payload:
+            return None
+        from database import SessionLocal
+
+        db = SessionLocal()
+        try:
+            user = _user_for_session(db, payload)
+            if user is None:
+                return None
+            state = scope.setdefault("state", {})
+            state["user"] = {"id": int(user.id), "email": user.email}
+            state["auth_session"] = payload
+            path = scope.get("path") or ""
+            if _should_slide_session(payload, path):
+                from services.accounts import session_payload_for_user
+
+                refreshed = session_payload_for_user(
+                    user, procore_user_id=payload.get("procore_user_id")
+                )
+                return session_cookie_header(refreshed, secure=scope_is_https(scope))
+            return None
+        finally:
+            db.close()
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        path = scope.get("path") or ""
+        query = scope.get("query_string", b"").decode()
+
+        if csrf_required(scope, path) and not origin_is_allowed(scope):
+            response = _json_error(403, "FORBIDDEN", "This request origin is not allowed.")
+            await response(scope, receive, send)
+            return
+
+        if not settings.auth_required:
+            set_cookie = await self._attach_existing_session(scope)
+            await self._send_with_cookie(scope, receive, send, set_cookie)
+            return
+
+        if path in PUBLIC_PATHS:
+            await self.app(scope, receive, send)
+            return
+
+        from database import SessionLocal
+
+        db = SessionLocal()
+        set_cookie: str | None = None
+        try:
+            token = read_cookie(scope)
+            payload = load_session(token) if token else None
+            user = _user_for_session(db, payload) if payload else None
+            if user is None and path not in OPTIONAL_AUTH_PATHS:
+                response = _json_error(401, "UNAUTHENTICATED", "Please sign in to this application.")
+                await response(scope, receive, send)
+                return
+
+            if user is not None:
+                denial = unmapped_tenant_denial(path, query)
+                if denial is not None:
+                    status, code, message = denial
+                    response = _json_error(status, code, message)
+                    await response(scope, receive, send)
+                    return
+
+                company_id = company_id_for_path(db, path, query)
+                if company_id is not None and not user_can_access_company(db, int(user.id), company_id):
+                    response = _json_error(403, "FORBIDDEN", "You don't have access to this.")
+                    await response(scope, receive, send)
+                    return
+
+                state = scope.setdefault("state", {})
+                state["user"] = {"id": int(user.id), "email": user.email}
+                state["auth_session"] = payload
+                if _is_image_request(path):
+                    logger.info(
+                        "file_read",
+                        extra={"path": path, "user_id": int(user.id)},
+                    )
+                elif payload is not None and _should_slide_session(payload, path):
+                    from services.accounts import session_payload_for_user
+
+                    refreshed = session_payload_for_user(
+                        user, procore_user_id=payload.get("procore_user_id")
+                    )
+                    set_cookie = session_cookie_header(
+                        refreshed, secure=scope_is_https(scope)
+                    )
+        finally:
+            db.close()
+
+        await self._send_with_cookie(scope, receive, send, set_cookie)

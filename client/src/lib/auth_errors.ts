@@ -19,15 +19,13 @@ export function clearClientSession(): void {
   }
 }
 
-/** Clear session and send the user to sign-in / settings once (debounced). */
+/** Clear Procore client state and send the user to the application auth screen. */
 export function redirectToSignInDebounced(): void {
   const now = Date.now();
   if (now - lastUnauthRedirectAt < 2000) return;
   lastUnauthRedirectAt = now;
   clearClientSession();
-  const path = window.location.pathname || "/";
-  if (path.startsWith("/settings")) return;
-  window.location.assign("/settings");
+  window.location.assign("/");
 }
 
 export function notifyProcoreAuthExpired(): void {

@@ -33,6 +33,7 @@ import { ErrorState } from "@/components/error-state";
 import { toast } from "@/hooks/use-toast";
 import { apiRequest, requestJson } from "@/lib/api/http";
 import { getErrorMessage } from "@/lib/errors";
+import { useAuth } from "@/contexts/auth_context";
 
 type LocalCompany = { id: number; name: string; procore_company_id: string | null };
 
@@ -55,6 +56,7 @@ export default function SettingsPage({
   onRefreshProcoreStatus,
   onInvalidateCompanyScopedData,
 }: SettingsProps) {
+  const { user, signOut, authenticated } = useAuth();
   const [notifications, setNotifications] = useState({
     emailInspections: true,
     pushAlerts: true,
@@ -149,6 +151,25 @@ export default function SettingsPage({
               <CardDescription>Your personal information and preferences</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
+              {authenticated && user?.email ? (
+                <div className="flex items-center justify-between gap-4 rounded-lg bg-muted/50 p-4">
+                  <div>
+                    <p className="text-sm text-muted-foreground">Signed in as</p>
+                    <p className="font-medium" data-testid="settings-signed-in-email">
+                      {user.email}
+                    </p>
+                  </div>
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      void signOut();
+                    }}
+                    data-testid="button-sign-out"
+                  >
+                    Sign out
+                  </Button>
+                </div>
+              ) : null}
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-2">
                   <Label htmlFor="firstName">First Name</Label>

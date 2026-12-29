@@ -20,6 +20,7 @@ import {
   setWorkspaceReturnPath,
 } from "@/lib/workspace-return-path";
 import type { WorkspaceRouteParams } from "@/types/drawing_workspace";
+import { useAuth } from "@/contexts/auth_context";
 
 type DrawingWorkspaceBodyProps = {
   parsedProjectId: number;
@@ -36,6 +37,7 @@ export function DrawingWorkspaceBody({
   const [selectedInspectionRunId, setSelectedInspectionRunId] = useState<number | null>(
     null
   );
+  const { isAdmin } = useAuth();
 
   const projectId = parsedProjectId;
   /** Route master drawing id — workspace sheet for this URL. */
@@ -126,6 +128,7 @@ export function DrawingWorkspaceBody({
       >
         Manage drawings
       </Link>
+      {isAdmin ? (
       <button
         type="button"
         className="inline-flex w-full items-center justify-center rounded-md border border-destructive/40 bg-background px-3 py-2 text-sm font-medium text-destructive shadow-sm hover:bg-destructive/10 disabled:opacity-60"
@@ -135,6 +138,7 @@ export function DrawingWorkspaceBody({
         <Trash2 className="mr-2 h-4 w-4 shrink-0" aria-hidden />
         Delete drawing
       </button>
+      ) : null}
     </div>
   );
 
