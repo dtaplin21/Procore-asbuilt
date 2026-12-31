@@ -8,7 +8,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
 EXPANSIONS = {
-    "sanitary sewerage": ["sanitary sewer", "sanitary", "sewer", "SS", "SAN", "sewer lateral"],
+    "sanitary sewerage": ["sanitary sewer", "sanitary", "sewer", "SS", "SAN", "sewer lateral", "cleanout", "manhole"],
     "sanitary sewer": ["SS", "SAN", "sewer lateral", "cleanout", "manhole"],
     "manhole": ["MH", "M.H."],
     "cleanout": ["CO", "C.O."],
@@ -33,7 +33,7 @@ def expand_clue_value(
     expanded = [value]
 
     for key, terms in EXPANSIONS.items():
-        if key in normalized:
+        if key in normalized or any(k in normalized for k in key.split()):
             expanded.extend(terms)
 
     if session is not None:
