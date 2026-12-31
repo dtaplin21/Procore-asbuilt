@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { useLocation, Link } from "wouter";
+import { Link } from "wouter";
 import { ClipboardCheck, Filter, Loader2, Search } from "lucide-react";
 
 import InspectionRunRow from "@/components/drawing-workspace/inspection_run_row";
@@ -23,8 +23,6 @@ import { useActiveProject } from "@/contexts/active_project_context";
 import {
   useDeleteInspectionRun,
   useInspectionRuns,
-  useReindexInspectionRun,
-  useRematchInspectionRun,
 } from "@/hooks/use-inspection-runs";
 import { toast } from "@/hooks/use-toast";
 import { useAuth } from "@/contexts/auth_context";
@@ -34,11 +32,6 @@ import {
   pickInspectionProgressRun,
   pollWhileInspectionRunsActive,
 } from "@/lib/inspection-runs/active_run";
-import { buildObjectsUrlWithRun } from "@/lib/workspace-links";
-import {
-  setDrawingReturnPath,
-  setLastProjectIdForWorkspaceFallback,
-} from "@/lib/workspace-return-path";
 
 function dashboardHrefForProject(projectId: number | null): string {
   if (projectId == null) return "/";
@@ -46,7 +39,6 @@ function dashboardHrefForProject(projectId: number | null): string {
 }
 
 export default function Inspections() {
-  const [, setLocation] = useLocation();
   const { projectId: selectedProjectId, projectName } = useActiveProject();
   const { isAdmin } = useAuth();
   const [searchQuery, setSearchQuery] = useState("");
@@ -70,77 +62,16 @@ export default function Inspections() {
 
   const { mutate: deleteInspectionRun, isPending: deletePending } =
     useDeleteInspectionRun(selectedProjectId);
-  const {
-    mutate: reindexInspectionRun,
-    isPending: reindexPending,
-    variables: reindexRunId,
-  } = useReindexInspectionRun(selectedProjectId);
-  const {
-    mutate: rematchInspectionRun,
-    isPending: rematchPending,
-    variables: rematchRunId,
-  } = useRematchInspectionRun(selectedProjectId);
-
-  const pipelinePending = reindexPending || rematchPending;
-  const pipelinePendingRunId = reindexRunId ?? rematchRunId ?? null;
 
   const progressRun = useMemo(
-    () =>
-      pickInspectionProgressRun(runs, {
-        pipelinePendingRunId,
-      }),
-    [runs, pipelinePendingRunId],
+    () => pickInspectionProgressRun(runs),
+    [runs],
   );
 
   const { data: runProgress, isLoading: runProgressLoading } = useInspectionRunProgress(
     selectedProjectId,
     progressRun,
-    { pipelinePendingRunId },
   );
-
-  const pipelinePendingAction = reindexPending
-    ? "reindex"
-    : rematchPending
-      ? "rematch"
-      : null;
-
-  const handleReindexRun = (runId: number) => {
-    reindexInspectionRun(runId, {
-      onSuccess: () => {
-        toast({
-          title: "Re-indexing inspection files",
-          description:
-            "Following linked PDFs and refreshing clues. Re-run placement when indexing finishes.",
-        });
-      },
-      onError: (error) => {
-        toast({
-          title: "Re-index failed",
-          description: getErrorMessage(error),
-          variant: "destructive",
-        });
-      },
-    });
-  };
-
-  const handleRematchRun = (runId: number) => {
-    rematchInspectionRun(runId, {
-      onSuccess: () => {
-        toast({
-          title: "Re-running placement",
-          description:
-            "Matching indexed clues on the master drawing without re-fetching linked files.",
-        });
-      },
-      onError: (error) => {
-        toast({
-          title: "Re-match failed",
-          description: getErrorMessage(error),
-          variant: "destructive",
-        });
-      },
-    });
-  };
 
   const handleDeleteRun = (runId: number) => {
     deleteInspectionRun(runId, {
@@ -178,25 +109,6 @@ export default function Inspections() {
     });
   }, [runs, searchQuery]);
 
-  const handleInspectionUploaded = (result: {
-    runId: string;
-    masterDrawingId: string;
-  }) => {
-    if (selectedProjectId == null) return;
-    const path = buildObjectsUrlWithRun(
-      String(selectedProjectId),
-      result.masterDrawingId,
-      result.runId,
-    );
-    setDrawingReturnPath(
-      String(selectedProjectId),
-      result.masterDrawingId,
-      result.runId,
-    );
-    setLastProjectIdForWorkspaceFallback(selectedProjectId);
-    setLocation(path);
-  };
-
   return (
     <div className="mx-auto max-w-5xl space-y-6 p-6">
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
@@ -209,8 +121,8 @@ export default function Inspections() {
             Inspections
           </h1>
           <p className="text-muted-foreground">
-            Upload inspection documents, then review mapped findings on the Objects drawing
-            viewer.
+            Upload inspection documents to store them with this project. Files are not
+            analyzed by the AI model.
           </p>
           {selectedProjectId != null && projectName ? (
             <p className="mt-2 text-sm text-muted-foreground" data-testid="inspections-project-header">
@@ -248,10 +160,7 @@ export default function Inspections() {
             <CardTitle className="text-base">New inspection upload</CardTitle>
           </CardHeader>
           <CardContent>
-            <InspectionUploadForm
-              projectId={selectedProjectId}
-              onUploaded={handleInspectionUploaded}
-            />
+            <InspectionUploadForm projectId={selectedProjectId} />
           </CardContent>
         </Card>
       ) : null}
@@ -349,11 +258,6 @@ export default function Inspections() {
               projectId={String(selectedProjectId)}
               onDelete={isAdmin ? handleDeleteRun : undefined}
               deletePending={deletePending}
-              onReindex={handleReindexRun}
-              onRematch={handleRematchRun}
-              pipelinePending={pipelinePending}
-              pipelinePendingRunId={pipelinePendingRunId}
-              pipelinePendingAction={pipelinePendingAction}
             />
           ))}
           </ul>

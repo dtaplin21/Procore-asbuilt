@@ -552,7 +552,7 @@ def _match_job_count_for_inspection(db: Session, inspection_id: str) -> int:
     return count
 
 
-def test_maybe_enqueue_inspection_match_after_extraction_enqueues_index_only(
+def test_maybe_enqueue_inspection_match_after_extraction_does_not_enqueue(
     db: Session,
 ) -> None:
     run, file_id = _seed_run(db)
@@ -569,10 +569,7 @@ def test_maybe_enqueue_inspection_match_after_extraction_enqueues_index_only(
         inspection_run_id=cast(int, run.id),
     )
 
-    assert job is not None
-    input_data = cast(dict, job.input_data)
-    assert input_data["index_only"] is True
-    assert input_data["inspection_run_id"] == cast(int, run.id)
+    assert job is None
     evidence = db.query(EvidenceRecord).filter(EvidenceRecord.id == evidence_id).one()
     meta = cast(dict, evidence.meta or {})
     assert DEFERRED_MATCH_META_KEY not in meta
@@ -582,7 +579,7 @@ def test_maybe_enqueue_inspection_match_after_extraction_enqueues_index_only(
         .count()
         == 0
     )
-    assert _match_job_count_for_inspection(db, file_id) == 1
+    assert _match_job_count_for_inspection(db, file_id) == 0
 
 
 def test_flush_deferred_inspection_matches_enqueues_after_index(db: Session) -> None:
@@ -617,7 +614,7 @@ def test_flush_deferred_inspection_matches_enqueues_after_index(db: Session) -> 
     before = _match_job_count_for_inspection(db, file_id)
     enqueued = flush_deferred_inspection_matches_for_drawing(db, drawing_id)
 
-    assert before == 1
+    assert before == 0
     assert enqueued == 0
     assert _match_job_count_for_inspection(db, file_id) == before
 

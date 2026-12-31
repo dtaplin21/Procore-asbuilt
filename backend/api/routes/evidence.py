@@ -1,7 +1,7 @@
-from errors import AppError, BadRequest, Conflict, DomainValidationError, InspectionRunNotFound, NotFound, ProjectNotFound, UploadInvalid, stored_failure
+from errors import AppError, BadRequest, Conflict, InspectionRunNotFound, NotFound, ProjectNotFound, UploadInvalid, stored_failure
 from typing import List, Optional, Any, cast
+from datetime import datetime, timezone
 import json
-import logging
 
 from fastapi import APIRouter, UploadFile, File, Form, Query, Depends
 from sqlalchemy.orm import Session
@@ -12,11 +12,6 @@ from models.schemas import (
     EvidenceRecordResponse,
     EvidenceListResponse,
     InspectionRunEvidenceUploadResponse,
-)
-from services.evidence_document_extraction import (
-    InspectionMatchEnqueueContext,
-    ingest_evidence_document_extraction,
-    ingest_evidence_upload_only,
 )
 from services.evidence_file_storage import (
     evidence_storage_dir,
@@ -30,12 +25,9 @@ from services.idempotency import (
     finish_idempotent_operation,
 )
 from services.master_drawing_index_readiness import get_master_drawing_index_readiness
-from services.drawing_index_jobs import maybe_enqueue_drawing_index_job
 from services.region_index_loader import build_region_index
 from services.storage import StorageService
 from fastapi.responses import FileResponse
-
-logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["evidence"])
 
@@ -79,7 +71,7 @@ async def upload_inspection_run_evidence(
     idempotency_key: str = Depends(get_idempotency_key),
     db: Session = Depends(get_db),
 ) -> InspectionRunEvidenceUploadResponse:
-    """Upload evidence against an inspection run; file indexing runs in the worker."""
+    """Store an inspection document against a run. Files are saved; AI analysis is not run."""
     storage = StorageService(db)
     if storage.get_project(project_id) is None:
         raise ProjectNotFound("Project not found")
@@ -174,34 +166,14 @@ async def upload_inspection_run_evidence(
         db.commit()
         db.refresh(run)
 
-        if not index_readiness.is_ready_for_matching:
-            maybe_enqueue_drawing_index_job(db, project_id=project_id, drawing_id=master_drawing_id)
-
-        upload_ok = ingest_evidence_upload_only(
-            db,
-            evidence_id=evidence_id,
-            file_path=str(saved_path),
-            match_context=InspectionMatchEnqueueContext(
-                project_id=project_id,
-                master_drawing_id=master_drawing_id,
-                page=1,
-                inspection_run_id=inspection_run_id,
-            ),
-        )
-        if not upload_ok:
-            raise DomainValidationError("Could not read the uploaded evidence file. It may be "
-                    "corrupted, password-protected, or an unsupported format.")
-
         region_load = build_region_index(db, master_drawing_id)
 
-        storage.update_inspection_run_status(run_id, "processing")
-
-        if region_load.untagged_region_count > 0:
-            logger.info(
-                "Drawing %s has %d untagged regions — tag with inspection_type_tags/location_tags.",
-                master_drawing_id,
-                region_load.untagged_region_count,
-            )
+        storage.update_inspection_run_status(
+            run_id,
+            "complete",
+            completed_at=datetime.now(timezone.utc),
+            clear_error_message=True,
+        )
 
         _maybe_trigger_run_completion(db, run)
 
@@ -331,13 +303,6 @@ async def upload_evidence(
             text_content=None,
             meta=parsed_meta,
         )
-
-        if type_lower == "inspection_doc":
-            ingest_evidence_document_extraction(
-                db,
-                evidence_id=cast(int, evidence.id),
-                file_path=get_file_path(storage_key),
-            )
 
         evidence.file_url = f"/api/projects/{project_id}/evidence/{cast(int, evidence.id)}/file"
         db.commit()
