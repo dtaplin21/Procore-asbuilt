@@ -334,6 +334,8 @@ describe("ObjectsPage", () => {
     await waitForDrawingCanvasReady();
     expect(screen.getByTestId("objects-inspection-select")).toBeInTheDocument();
     expect(screen.getByTestId("inspection-highlight-toolbar")).toBeInTheDocument();
+    expect(screen.queryByText("Inspection history")).not.toBeInTheDocument();
+    expect(screen.getByTestId("objects-inspections-page-hint")).toBeInTheDocument();
     expect(screen.queryByTestId("overlay-rect-0")).not.toBeInTheDocument();
     await waitFor(() => {
       expect(mockMarkupUrls(fetchMock).some((url) => url.includes(`inspection_run_id=${RUN_ID}`))).toBe(

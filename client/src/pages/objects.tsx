@@ -38,7 +38,6 @@ import { DrawingCatalogSelect } from "@/components/drawings/drawing_catalog_sele
 import { DeleteDrawingDialog } from "@/components/drawings/DeleteDrawingDialog";
 import { useAuth } from "@/contexts/auth_context";
 import { UploadDrawingModal } from "@/components/drawing-workspace/UploadDrawingModal";
-import InspectionRunsPanel from "@/components/drawing-workspace/inspection_runs_panel";
 import type {
   DrawingObject,
   DrawingOverlay,
@@ -76,6 +75,12 @@ function parseNumericParam(value: string | undefined): number | null {
   if (value === undefined) return null;
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : null;
+}
+
+const INSPECTION_DRAWING_SOURCES = new Set(["inspection_evidence", "linked_evidence"]);
+
+function isInspectionDrawingSource(source: string | null | undefined): boolean {
+  return INSPECTION_DRAWING_SOURCES.has((source ?? "").trim().toLowerCase());
 }
 
 const statusConfig: Record<ObjectStatus, { label: string; color: string }> = {
@@ -217,13 +222,6 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
     [setRun],
   );
 
-  const handleFocusOverlay = useCallback(
-    (overlayId: string | null) => {
-      setOverlay(overlayId);
-    },
-    [setOverlay],
-  );
-
   const handleOverlayClick = useCallback(
     (overlay: DrawingOverlay) => {
       setOverlay(String(overlay.id));
@@ -248,6 +246,19 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
     }
 
     if (drawingIdFromUrl !== null) {
+      if (
+        masterWorkspaceQuery.data != null &&
+        Number(masterWorkspaceQuery.data.id) === drawingIdFromUrl &&
+        isInspectionDrawingSource(masterWorkspaceQuery.data.source)
+      ) {
+        if (canonicalMasterId != null) {
+          setSelectedMasterDrawingId(canonicalMasterId);
+          setDrawing(String(selectedProjectId), String(canonicalMasterId));
+        } else {
+          setSelectedMasterDrawingId(null);
+        }
+        return;
+      }
       setSelectedMasterDrawingId(drawingIdFromUrl);
       return;
     }
@@ -280,6 +291,7 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
     selectedInspectionRunId,
     selectedRunQuery.isPending,
     selectedRun,
+    masterWorkspaceQuery.data,
     setDrawing,
   ]);
 
@@ -704,22 +716,17 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
               ) : null}
             </div>
 
-            {selectedProjectId != null && selectedMasterDrawingId != null ? (
-              <details className="rounded-lg border border-border bg-card p-4 shadow-sm">
-                <summary className="cursor-pointer text-sm font-medium">Inspection history</summary>
-                <div className="pt-4">
-                  <InspectionRunsPanel
-                    projectId={selectedProjectId}
-                    masterDrawingId={selectedMasterDrawingId}
-                    selectedRunId={selectedInspectionRunId}
-                    onSelectRun={handleSelectInspectionRun}
-                    overlays={overlays}
-                    overlaysLoading={overlaysLoading}
-                    focusedOverlayId={overlayIdFromUrlRaw ?? null}
-                    onFocusOverlay={handleFocusOverlay}
-                  />
-                </div>
-              </details>
+            {selectedProjectId != null ? (
+              <p className="text-sm text-muted-foreground" data-testid="objects-inspections-page-hint">
+                Add and review inspections on the{" "}
+                <Link
+                  href="/inspections"
+                  className="text-primary hover:underline"
+                >
+                  Inspections
+                </Link>{" "}
+                page.
+              </p>
             ) : null}
           </div>
         </CardContent>

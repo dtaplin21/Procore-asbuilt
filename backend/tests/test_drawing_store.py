@@ -11,6 +11,7 @@ from services.drawing_store import (
     create_drawing,
     get_drawing_rendition,
     list_drawings,
+    list_master_drawings,
     set_drawing_processing_status,
     set_project_master,
     upsert_drawing_rendition,
@@ -75,6 +76,44 @@ def test_create_drawing_becomes_master_and_auxiliary_does_not_replace_it():
     via_service = StorageService(db).get_drawing(pid, int(master.id))
     assert via_service is not None
     assert via_service.name == "master.pdf"
+
+
+def test_list_master_drawings_omits_inspection_documents():
+    db = _session()
+    project = create_local_project(db, "Site")
+    pid = int(project.id)
+    create_drawing(
+        db,
+        pid,
+        source="upload",
+        name="master.pdf",
+        storage_key="drawings/test/master.pdf",
+        content_type="application/pdf",
+    )
+    create_auxiliary_drawing(
+        db,
+        pid,
+        source="inspection_evidence",
+        name="inspection.pdf",
+        storage_key="evidence/test/inspection.pdf",
+        content_type="application/pdf",
+        original_filename="inspection.pdf",
+    )
+    create_auxiliary_drawing(
+        db,
+        pid,
+        source="linked_evidence",
+        name="linked.pdf",
+        storage_key="drawings/test/linked.pdf",
+        content_type="application/pdf",
+        original_filename="linked.pdf",
+    )
+    assert [row.name for row in list_master_drawings(db, pid)] == ["master.pdf"]
+    assert {row.name for row in list_drawings(db, pid)} == {
+        "master.pdf",
+        "inspection.pdf",
+        "linked.pdf",
+    }
 
 
 def test_master_must_belong_to_the_project():

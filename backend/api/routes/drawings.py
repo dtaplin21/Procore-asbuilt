@@ -143,7 +143,7 @@ def list_drawings(
 ):
     """
     GET /api/projects/{project_id}/drawings
-    List all drawings for a project. Returns workspace-ready candidates with camelCase fields.
+    List master sheets for a project. Inspection documents are omitted.
     """
     service = DrawingService(db)
     return service.list_project_drawings(project_id=project_id)
@@ -165,7 +165,7 @@ def catalog_drawings(
     ),
     db: Session = Depends(get_db),
 ) -> DrawingCatalogResponse:
-    """Page drawings in a project by upload date. The first rows are the newest uploads."""
+    """Page master sheets in a project by upload date. Inspection documents are omitted."""
     service = DrawingService(db)
     payload = service.catalog_project_drawings(
         project_id,

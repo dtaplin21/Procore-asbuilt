@@ -108,7 +108,16 @@ def get_project_dashboard_summary(
         Finding.project_id == project_id,
         Finding.resolved.is_(False),
     ).count()
-    drawings_count = db.query(Drawing).filter(Drawing.project_id == project_id).count()
+    from services.drawing_store import MASTER_SHEET_SOURCES
+
+    drawings_count = (
+        db.query(Drawing)
+        .filter(
+            Drawing.project_id == project_id,
+            Drawing.source.in_(MASTER_SHEET_SOURCES),
+        )
+        .count()
+    )
     evidence_count = db.query(EvidenceRecord).filter(EvidenceRecord.project_id == project_id).count()
     inspections_count = db.query(InspectionRun).filter(InspectionRun.project_id == project_id).count()
 
