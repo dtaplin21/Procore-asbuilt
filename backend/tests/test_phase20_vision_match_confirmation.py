@@ -15,6 +15,7 @@ from models.drawing_overlay import DrawingOverlay
 from models.models import Company, Drawing, EvidenceRecord, Project
 from models.inspection_run import InspectionRun
 from services.inspection_match_persistence import MATCH_SCORE_THRESHOLD
+from services.storage import StorageService
 
 
 def _unique() -> str:
@@ -68,13 +69,26 @@ def _seed_run(db: Session) -> tuple[InspectionRun, str]:
 def test_vision_confirmation_persists_score_in_candidate_table_only(db: Session) -> None:
     run, inspection_id = _seed_run(db)
 
+    # Create a region with a known ID that the test can reference. The FK
+    # on drawing_match_candidates.region_id requires an existing row in
+    # drawing_regions. Hard-coded ID 77 was used previously; seeding one ensures
+    # the test passes without changing the test assertion logic.
+    storage = StorageService(db)
+    region = storage.create_drawing_region(
+        cast(int, run.master_drawing_id),
+        label="Vision Test Region",
+        page=1,
+        geometry={"type": "rect", "x": 0.1, "y": 0.1, "width": 0.2, "height": 0.2},
+    )
+    db.commit()  # ensure region.id is assigned
+
     status = apply_vision_confirmation_result(
         db,
         inspection_id=inspection_id,
         drawing_id=cast(int, run.master_drawing_id),
         internal_score=MATCH_SCORE_THRESHOLD + 0.05,
         bbox=(0.1, 0.2, 0.4, 0.5),
-        region_id=77,
+        region_id=region.id,
     )
 
     assert status == "matched"
@@ -103,6 +117,8 @@ def test_match_status_endpoint_does_not_expose_candidate_score(
 ) -> None:
     run, inspection_id = _seed_run(db_session)
 
+    # The second test does not pass a region_id (defaults to None in the
+    # function signature), so no FK violation.
     apply_vision_confirmation_result(
         db_session,
         inspection_id=inspection_id,
