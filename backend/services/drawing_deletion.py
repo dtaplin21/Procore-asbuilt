@@ -15,6 +15,7 @@ from typing import List, Optional, Set, cast
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from models.drawing_markup import DrawingMarkup
 from models.drawing_overlay import DrawingOverlay
 from models.drawing_region import DrawingRegion
 from models.models import EvidenceDrawingLink, Finding, JobQueue
@@ -162,6 +163,13 @@ def delete_drawing_hard(db: Session, project_id: int, drawing_id: int) -> None:
     db.query(EvidenceDrawingLink).filter(
         EvidenceDrawingLink.project_id == project_id,
         EvidenceDrawingLink.drawing_id == drawing_id,
+    ).delete(synchronize_session=False)
+
+    # Highlights RESTRICT inspection_runs. ORM cascade deletes those runs before
+    # the drawing row, so markups must be removed first or drawing hard-delete
+    # fails while live highlights still reference a run.
+    db.query(DrawingMarkup).filter(
+        DrawingMarkup.drawing_id == drawing_id,
     ).delete(synchronize_session=False)
 
     for job in db.query(JobQueue).filter(JobQueue.project_id == project_id).all():

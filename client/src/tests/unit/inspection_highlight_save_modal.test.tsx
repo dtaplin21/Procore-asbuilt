@@ -14,6 +14,7 @@ describe("InspectionHighlightSaveModal", () => {
         strokeCount={2}
         saving={false}
         error={null}
+        inspectionRunId={15}
         onOpenChange={onOpenChange}
         onSubmit={onSubmit}
       />,
@@ -21,8 +22,8 @@ describe("InspectionHighlightSaveModal", () => {
 
     fireEvent.click(screen.getByTestId("inspection-save-confirm-button"));
 
-    expect(screen.getByTestId("inspection-number-error")).toHaveTextContent(
-      "Inspection number is required.",
+    expect(screen.getByTestId("inspection-run-identity")).toHaveTextContent(
+      "Inspection run #15",
     );
     expect(screen.getByTestId("inspection-result-error")).toHaveTextContent(
       "Please select Pass or Fail.",
@@ -32,7 +33,7 @@ describe("InspectionHighlightSaveModal", () => {
     expect(onOpenChange).not.toHaveBeenCalled();
   });
 
-  it("submits trimmed inspection number, Pass/Fail selection, and notes and closes on success", async () => {
+  it("submits the selected run identity, Pass/Fail selection, and notes and closes on success", async () => {
     const onSubmit = vi.fn().mockResolvedValue(true);
     const onOpenChange = vi.fn();
 
@@ -42,14 +43,12 @@ describe("InspectionHighlightSaveModal", () => {
         strokeCount={1}
         saving={false}
         error={null}
+        inspectionRunId={900}
         onOpenChange={onOpenChange}
         onSubmit={onSubmit}
       />,
     );
 
-    fireEvent.change(screen.getByTestId("inspection-number-input"), {
-      target: { value: "  INS-900 " },
-    });
     fireEvent.click(screen.getByTestId("inspection-result-fail"));
     fireEvent.change(screen.getByTestId("inspection-notes-input"), {
       target: { value: "  Rebar spacing off by 2 inches. " },
@@ -59,7 +58,7 @@ describe("InspectionHighlightSaveModal", () => {
 
     await waitFor(() => {
       expect(onSubmit).toHaveBeenCalledWith({
-        inspectionNumber: "INS-900",
+        inspectionNumber: "900",
         result: "Failed",
         notes: "Rebar spacing off by 2 inches.",
       });
@@ -77,6 +76,7 @@ describe("InspectionHighlightSaveModal", () => {
         strokeCount={1}
         saving={false}
         error="Network error while saving highlight."
+        inspectionRunId={901}
         onOpenChange={onOpenChange}
         onSubmit={onSubmit}
       />,
@@ -86,9 +86,6 @@ describe("InspectionHighlightSaveModal", () => {
       "Network error while saving highlight.",
     );
 
-    fireEvent.change(screen.getByTestId("inspection-number-input"), {
-      target: { value: "INS-901" },
-    });
     fireEvent.click(screen.getByTestId("inspection-result-pass"));
     fireEvent.change(screen.getByTestId("inspection-notes-input"), {
       target: { value: "Looks good." },

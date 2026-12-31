@@ -3,7 +3,6 @@ import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { CheckCircle2, X, XCircle } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
   type InspectionHighlightFormErrors,
@@ -17,6 +16,8 @@ export interface InspectionHighlightSaveModalProps {
   strokeCount: number;
   saving: boolean;
   error: string | null;
+  inspectionRunId: number | null;
+  inspectionLabel?: string | null;
   onOpenChange: (open: boolean) => void;
   onSubmit: (metadata: InspectionHighlightMetadata) => Promise<boolean>;
 }
@@ -26,18 +27,21 @@ export function InspectionHighlightSaveModal({
   strokeCount,
   saving,
   error,
+  inspectionRunId,
+  inspectionLabel = null,
   onOpenChange,
   onSubmit,
 }: InspectionHighlightSaveModalProps) {
-  const [inspectionNumber, setInspectionNumber] = useState("");
   const [result, setResult] = useState<InspectionHighlightResult | null>(null);
   const [notes, setNotes] = useState("");
   const [fieldErrors, setFieldErrors] = useState<InspectionHighlightFormErrors>({});
+  const identity =
+    inspectionLabel?.trim() ||
+    (inspectionRunId != null ? `Inspection run #${inspectionRunId}` : "Selected inspection");
 
   useEffect(() => {
     if (!open) {
       setFieldErrors({});
-      setInspectionNumber("");
       setResult(null);
       setNotes("");
     }
@@ -46,9 +50,12 @@ export function InspectionHighlightSaveModal({
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (saving) return;
+    if (inspectionRunId == null) {
+      setFieldErrors({ inspectionNumber: "Select an inspection before saving." });
+      return;
+    }
 
     const errors = validateInspectionHighlightForm({
-      inspectionNumber,
       result,
       notes,
     });
@@ -59,7 +66,7 @@ export function InspectionHighlightSaveModal({
 
     setFieldErrors({});
     const ok = await onSubmit({
-      inspectionNumber: inspectionNumber.trim(),
+      inspectionNumber: String(inspectionRunId),
       result: result as InspectionHighlightResult,
       notes: notes.trim(),
     });
@@ -114,28 +121,13 @@ export function InspectionHighlightSaveModal({
             ) : null}
 
             <div className="flex flex-col gap-1.5">
-              <label
-                htmlFor="inspection-number-input"
-                className="text-sm font-medium text-slate-900"
+              <span className="text-sm font-medium text-slate-900">Inspection</span>
+              <p
+                className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900"
+                data-testid="inspection-run-identity"
               >
-                Inspection number <span className="text-red-600">*</span>
-              </label>
-              <Input
-                id="inspection-number-input"
-                data-testid="inspection-number-input"
-                type="text"
-                required
-                placeholder="e.g. INS-1042"
-                value={inspectionNumber}
-                disabled={saving}
-                aria-invalid={Boolean(fieldErrors.inspectionNumber)}
-                onChange={(event) => {
-                  setInspectionNumber(event.target.value);
-                  if (fieldErrors.inspectionNumber) {
-                    setFieldErrors((prev) => ({ ...prev, inspectionNumber: undefined }));
-                  }
-                }}
-              />
+                {identity}
+              </p>
               {fieldErrors.inspectionNumber ? (
                 <p role="alert" className="text-xs text-red-600" data-testid="inspection-number-error">
                   {fieldErrors.inspectionNumber}

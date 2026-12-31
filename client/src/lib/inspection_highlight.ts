@@ -12,7 +12,7 @@ export const INSPECTED_STATUS = "Passed";
 export type InspectionHighlightResult = "Passed" | "Failed";
 
 export interface InspectionHighlightFormValues {
-  inspectionNumber: string;
+  inspectionNumber?: string;
   result: InspectionHighlightResult | null;
   notes: string;
 }
@@ -88,7 +88,7 @@ export function validateInspectionHighlightForm(
   values: InspectionHighlightFormValues,
 ): InspectionHighlightFormErrors {
   const errors: InspectionHighlightFormErrors = {};
-  if (!values.inspectionNumber.trim()) {
+  if (values.inspectionNumber !== undefined && !values.inspectionNumber.trim()) {
     errors.inspectionNumber = "Inspection number is required.";
   }
   if (values.result !== "Passed" && values.result !== "Failed") {
@@ -133,7 +133,15 @@ export function parseInspectionHighlightLabel(
 export function isInspectionHighlightMarkup(markup: {
   kind: string;
   label?: string | null;
+  isInspectionHighlight?: boolean | null;
+  is_inspection_highlight?: boolean | null;
 }): boolean {
+  if (markup.isInspectionHighlight === true || markup.is_inspection_highlight === true) {
+    return true;
+  }
+  if (markup.isInspectionHighlight === false || markup.is_inspection_highlight === false) {
+    return false;
+  }
   if (markup.kind !== "polyline") return false;
   if (markup.label === INSPECTED_LABEL) return true;
   return Boolean(markup.label && markup.label.startsWith(INSPECTION_HIGHLIGHT_PREFIX));

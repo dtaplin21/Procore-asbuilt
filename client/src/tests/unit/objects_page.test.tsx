@@ -79,7 +79,23 @@ const SAMPLE_OVERLAY: DrawingOverlay = {
   meta: null,
 };
 
+const SAMPLE_RUN = {
+  id: RUN_ID,
+  project_id: PROJECT_ID,
+  master_drawing_id: DRAWING_ID,
+  evidence_id: null,
+  inspection_type: "Final",
+  status: "complete",
+  procore_inspection_id: null,
+  started_at: null,
+  completed_at: null,
+  error_message: null,
+  created_at: "2026-06-24T12:00:00Z",
+  updated_at: "2026-06-24T12:00:00Z",
+};
+
 const EMPTY_RUN_LIST = { items: [] as unknown[], total: 0, limit: 50, offset: 0 };
+const SAMPLE_RUN_LIST = { items: [SAMPLE_RUN], total: 1, limit: 50, offset: 0 };
 
 function makeSummaryEntry(
   overrides: Partial<RegionInspectionSummaryEntry> = {},
@@ -215,7 +231,11 @@ function installDefaultFetchMock(
       return jsonResponse([]);
     }
 
-    if (url.includes("/inspections/runs") && url.includes("limit=1")) {
+    if (url.includes(`/inspections/runs/${RUN_ID}`) && !url.includes("/progress")) {
+      return jsonResponse(SAMPLE_RUN);
+    }
+
+    if (url.includes("/inspections/runs") && /(?:\?|&)limit=1(?:&|$)/.test(url)) {
       if (latestRunId == null) {
         return jsonResponse({ items: [], total: 0, limit: 1, offset: 0 });
       }
@@ -228,7 +248,7 @@ function installDefaultFetchMock(
     }
 
     if (url.includes("/inspections/runs")) {
-      return jsonResponse(EMPTY_RUN_LIST);
+      return jsonResponse(SAMPLE_RUN_LIST);
     }
 
     if (url.includes("/evidence")) {
@@ -239,8 +259,16 @@ function installDefaultFetchMock(
       return jsonResponse([]);
     }
 
+    if (url.includes("/inspection-links") || url.includes("/discrepancies")) {
+      return jsonResponse([]);
+    }
+
     throw new Error(`Unexpected fetch: ${url}`);
   });
+}
+
+function mockMarkupUrls(fetchMock: ReturnType<typeof vi.fn>): string[] {
+  return fetchMock.mock.calls.map((call) => requestUrl(call[0] as RequestInfo | URL));
 }
 
 function renderObjects(initialEntry: string) {
@@ -304,81 +332,49 @@ describe("ObjectsPage", () => {
     );
 
     await waitForDrawingCanvasReady();
+    expect(screen.getByTestId("objects-inspection-select")).toBeInTheDocument();
     expect(screen.getByTestId("inspection-highlight-toolbar")).toBeInTheDocument();
     expect(screen.queryByTestId("overlay-rect-0")).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(mockMarkupUrls(fetchMock).some((url) => url.includes(`inspection_run_id=${RUN_ID}`))).toBe(
+        true,
+      );
+    });
   });
 
-  it("falls back to the latest-run overlay fetch when no run param is present", async () => {
+  it("does not fall back to the latest-run overlay fetch when no run is selected", async () => {
     let latestRunFetchCount = 0;
+    let overlayFetchCount = 0;
 
+    installDefaultFetchMock(fetchMock, {
+      onOverlayRequest: () => {
+        overlayFetchCount += 1;
+      },
+    });
+    const previous = fetchMock.getMockImplementation();
     fetchMock.mockImplementation((input: RequestInfo | URL) => {
       const url = requestUrl(input);
-
-      if (url.includes("/inspections/runs") && url.includes("limit=1")) {
+      if (url.includes("/inspections/runs") && /(?:\?|&)limit=1(?:&|$)/.test(url)) {
         latestRunFetchCount += 1;
       }
-
-      if (url.includes("/api/projects") && url.endsWith("/api/projects")) {
-        return jsonResponse({
-          items: [{ id: PROJECT_ID, name: "Project One", company_id: 1 }],
-        });
-      }
-      if (url.includes("/api/objects")) return jsonResponse([]);
-      if (url.includes(`/api/projects/${PROJECT_ID}/drawings`) && !url.includes("/drawings/")) {
-        return jsonResponse({
-          drawings: [{ id: DRAWING_ID, name: "Sheet A", source: "master" }],
-        });
-      }
-      if (url.includes(`/api/projects/${PROJECT_ID}/dashboard/summary`)) {
-        return jsonResponse({
-          project: { id: PROJECT_ID, name: "Project One", masterDrawingId: DRAWING_ID },
-          masterDrawing: { id: DRAWING_ID, name: "Sheet A" },
-        });
-      }
-      if (
-        url.includes(`/api/projects/${PROJECT_ID}/drawings/${DRAWING_ID}`) &&
-        !url.includes("/overlays") &&
-        !url.includes("/region")
-      ) {
-        return jsonResponse(SAMPLE_MASTER_DRAWING);
-      }
-      if (url.includes("/overlays")) {
-        expect(url).toContain(`inspection_run_id=${RUN_ID}`);
-        return jsonResponse([SAMPLE_OVERLAY]);
-      }
-      if (url.includes("/region-inspection-summary")) {
-        return jsonResponse({ items: [] });
-      }
-      if (url.includes("/inspections/runs") && url.includes("limit=1")) {
-        return jsonResponse({
-          items: [{ id: RUN_ID, master_drawing_id: DRAWING_ID, status: "complete" }],
-          total: 1,
-          limit: 1,
-          offset: 0,
-        });
-      }
-      if (url.includes("/inspections/runs")) return jsonResponse(EMPTY_RUN_LIST);
-      if (url.includes("/evidence")) {
-        return jsonResponse({ items: [], total: 0, limit: 50, offset: 0 });
-      }
-      if (url.includes("/markups")) {
-        return jsonResponse([]);
-      }
-      throw new Error(`Unexpected fetch: ${url}`);
+      return previous!(input);
     });
 
     renderObjects(`/objects?projectId=${PROJECT_ID}&drawingId=${DRAWING_ID}`);
 
-    await waitFor(() => expect(latestRunFetchCount).toBeGreaterThan(0));
     await waitForDrawingCanvasReady();
+    expect(screen.getByTestId("objects-inspection-select")).toBeInTheDocument();
     expect(screen.getByTestId("inspection-highlight-toolbar")).toBeInTheDocument();
-    expect(screen.queryByTestId("overlay-rect-0")).not.toBeInTheDocument();
+    expect(latestRunFetchCount).toBe(0);
+    expect(overlayFetchCount).toBe(0);
+    fireEvent.click(screen.getByTestId("tool-full-view"));
+    expect(screen.getByTestId("highlight-arm-button")).toBeDisabled();
   });
 
   it("shows a no-findings message when overlays come back empty", async () => {
     installDefaultFetchMock(fetchMock, { overlays: [], latestRunId: null });
 
-    renderObjects(`/objects?projectId=${PROJECT_ID}&drawingId=${DRAWING_ID}`);
+    renderObjects(`/objects?projectId=${PROJECT_ID}&drawingId=${DRAWING_ID}&run=${RUN_ID}`);
 
     await waitForDrawingCanvasReady();
     expect(screen.getByTestId("touch-inspection-hint")).toBeInTheDocument();
@@ -442,5 +438,80 @@ describe("ObjectsPage", () => {
         "Focused region: 1",
       );
     });
+  });
+
+  it("opens the run drawing when the URL has run and no drawingId", async () => {
+    renderObjects(`/objects?projectId=${PROJECT_ID}&run=${RUN_ID}`);
+
+    await waitForDrawingCanvasReady();
+    expect(screen.getByTestId("objects-inspection-select")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(
+        mockMarkupUrls(fetchMock).some((url) =>
+          url.includes(`/api/projects/${PROJECT_ID}/drawings/${DRAWING_ID}`),
+        ),
+      ).toBe(true);
+    });
+  });
+
+  it("keeps a persisted run selected on another drawing, hides highlights, and locks tools", async () => {
+    const OTHER_DRAWING_ID = 2;
+    fetchMock.mockImplementation((input: RequestInfo | URL) => {
+      const url = requestUrl(input);
+      if (url.includes("/api/projects") && url.endsWith("/api/projects")) {
+        return jsonResponse({
+          items: [{ id: PROJECT_ID, name: "Project One", company_id: 1 }],
+        });
+      }
+      if (url.includes("/api/objects")) return jsonResponse([]);
+      if (url.includes(`/api/projects/${PROJECT_ID}/drawings`) && !url.includes("/drawings/")) {
+        return jsonResponse({
+          drawings: [
+            { id: DRAWING_ID, name: "Sheet A", source: "master" },
+            { id: OTHER_DRAWING_ID, name: "Sheet B", source: "master" },
+          ],
+        });
+      }
+      if (url.includes(`/api/projects/${PROJECT_ID}/dashboard/summary`)) {
+        return jsonResponse({
+          project: { id: PROJECT_ID, name: "Project One", masterDrawingId: DRAWING_ID },
+          masterDrawing: { id: DRAWING_ID, name: "Sheet A" },
+        });
+      }
+      if (url.includes(`/drawings/${OTHER_DRAWING_ID}`) && !url.includes("/overlays") && !url.includes("/region")) {
+        return jsonResponse({
+          ...SAMPLE_MASTER_DRAWING,
+          id: OTHER_DRAWING_ID,
+          name: "Sheet B",
+          fileUrl: `/api/projects/${PROJECT_ID}/drawings/${OTHER_DRAWING_ID}/pages/1/image`,
+        });
+      }
+      if (url.includes("/index-status")) {
+        return jsonResponse({ status: "ready", stats: {}, scale: null, error: null });
+      }
+      if (url.includes("/overlays")) return jsonResponse([]);
+      if (url.includes("/region-inspection-summary")) return jsonResponse({ items: [] });
+      if (url.includes(`/inspections/runs/${RUN_ID}`)) return jsonResponse(SAMPLE_RUN);
+      if (url.includes("/inspections/runs")) return jsonResponse(SAMPLE_RUN_LIST);
+      if (url.includes("/markups")) return jsonResponse([]);
+      if (url.includes("/inspection-links") || url.includes("/discrepancies")) {
+        return jsonResponse([]);
+      }
+      if (url.includes("/evidence")) {
+        return jsonResponse({ items: [], total: 0, limit: 50, offset: 0 });
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+
+    renderObjects(
+      `/objects?projectId=${PROJECT_ID}&drawingId=${OTHER_DRAWING_ID}&run=${RUN_ID}`,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("objects-run-other-drawing-banner")).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByTestId("tool-full-view"));
+    expect(screen.getByTestId("highlight-arm-button")).toBeDisabled();
+    expect(screen.queryByTestId("saved-highlight-99")).not.toBeInTheDocument();
   });
 });

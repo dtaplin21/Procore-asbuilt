@@ -6,11 +6,13 @@ import re
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
-from errors import DomainValidationError
+from errors import DomainValidationError, DrawingNotFound, InspectionRunNotFound
 from models.drawing_markup import DrawingMarkup
+from models.inspection_run import InspectionRun
+from models.models import Drawing
 from services.inspection_vocabulary import (
     VocabCategory,
     canonicalize_vocab_term,
@@ -91,15 +93,104 @@ def validate(
 MAX_BATCH = 100
 
 
+def _drawing_or_error(db: Session, drawing_id: int) -> Drawing:
+    drawing = db.get(Drawing, drawing_id)
+    if drawing is None:
+        raise DrawingNotFound(
+            "drawing {drawing_id} not found".format(drawing_id=drawing_id),
+            details={"drawing_id": drawing_id},
+        )
+    return drawing
+
+
+def run_belongs_to_drawing(db: Session, drawing_id: int, inspection_run_id: int) -> InspectionRun | None:
+    """Return the run when it belongs to this drawing and its project, else None."""
+    drawing = db.get(Drawing, drawing_id)
+    if drawing is None:
+        return None
+    run = (
+        db.query(InspectionRun)
+        .filter(
+            InspectionRun.id == inspection_run_id,
+            InspectionRun.project_id == drawing.project_id,
+            InspectionRun.master_drawing_id == drawing_id,
+        )
+        .first()
+    )
+    return run
+
+
+def require_run_for_drawing(db: Session, drawing_id: int, inspection_run_id: int | None) -> InspectionRun:
+    """Reject a missing run, another project's run, or a run bound to another drawing."""
+    if inspection_run_id is None:
+        raise MarkupError("inspection_run_id is required for inspection highlights")
+    drawing = _drawing_or_error(db, drawing_id)
+    run = (
+        db.query(InspectionRun)
+        .filter(InspectionRun.id == inspection_run_id, InspectionRun.project_id == drawing.project_id)
+        .first()
+    )
+    if run is None:
+        raise InspectionRunNotFound("Inspection run not found")
+    if int(run.master_drawing_id) != int(drawing_id):
+        raise MarkupError("inspection run is bound to another drawing")
+    return run
+
+
+def _highlight_scope(
+    *,
+    drawing_id: int,
+    kind: str,
+    is_inspection_highlight: bool,
+    inspection_run_id: int | None,
+    db: Session,
+) -> tuple[bool, int | None]:
+    if is_inspection_highlight:
+        if kind != "polyline":
+            raise MarkupError("inspection highlights must be polylines")
+        require_run_for_drawing(db, drawing_id, inspection_run_id)
+        return True, int(inspection_run_id)  # type: ignore[arg-type]
+    if inspection_run_id is not None:
+        raise MarkupError("inspection_run_id is only valid for inspection highlights")
+    return False, None
+
+
+def assert_markup_run_scope(row: DrawingMarkup, inspection_run_id: int | None) -> None:
+    """Highlight mutations may touch only that row's run. Non-highlights reject a run id."""
+    if bool(row.is_inspection_highlight):
+        if inspection_run_id is None:
+            raise MarkupError("inspection_run_id is required for inspection highlights")
+        if row.inspection_run_id is None or int(row.inspection_run_id) != int(inspection_run_id):
+            raise MarkupError("markup belongs to another inspection run")
+        return
+    if inspection_run_id is not None:
+        raise MarkupError("inspection_run_id is only valid for inspection highlights")
+
+
 def create_markup(
     db: Session, *, drawing_id: int, page: int, created_by: str, kind: str, points: Any,
     label: str | None = None, inspection_type: str | None = None, status: str | None = None, color: str | None = None,
+    inspection_run_id: int | None = None, is_inspection_highlight: bool = False,
     commit: bool = True,
 ) -> DrawingMarkup:
     if page < 1:
         raise MarkupError("page starts at 1")
     fields = validate(kind=kind, points=points, label=label, inspection_type=inspection_type, status=status, color=color)
-    row = DrawingMarkup(drawing_id=drawing_id, page=page, created_by=(created_by or "unknown")[:120], **fields)
+    highlight, run_id = _highlight_scope(
+        drawing_id=drawing_id,
+        kind=kind,
+        is_inspection_highlight=bool(is_inspection_highlight),
+        inspection_run_id=inspection_run_id,
+        db=db,
+    )
+    row = DrawingMarkup(
+        drawing_id=drawing_id,
+        page=page,
+        created_by=(created_by or "unknown")[:120],
+        inspection_run_id=run_id,
+        is_inspection_highlight=highlight,
+        **fields,
+    )
     db.add(row)
     if commit:
         db.commit()
@@ -136,6 +227,8 @@ def create_markups(
                     inspection_type=item.get("inspection_type"),
                     status=item.get("status"),
                     color=item.get("color"),
+                    inspection_run_id=item.get("inspection_run_id"),
+                    is_inspection_highlight=bool(item.get("is_inspection_highlight")),
                     commit=False,
                 )
             )
@@ -154,9 +247,27 @@ def get_markup(db: Session, markup_id: int) -> DrawingMarkup | None:
 
 
 def list_markups(
-    db: Session, drawing_id: int, *, page: int | None = None, inspection_type: str | None = None, status: str | None = None
+    db: Session,
+    drawing_id: int,
+    *,
+    page: int | None = None,
+    inspection_type: str | None = None,
+    status: str | None = None,
+    inspection_run_id: int | None = None,
 ) -> list[DrawingMarkup]:
     query = db.query(DrawingMarkup).filter(DrawingMarkup.drawing_id == drawing_id, DrawingMarkup.deleted_at.is_(None))
+    highlight_run_id: int | None = None
+    if inspection_run_id is not None and run_belongs_to_drawing(db, drawing_id, inspection_run_id) is not None:
+        highlight_run_id = int(inspection_run_id)
+    if highlight_run_id is None:
+        query = query.filter(DrawingMarkup.is_inspection_highlight.is_(False))
+    else:
+        query = query.filter(
+            or_(
+                DrawingMarkup.is_inspection_highlight.is_(False),
+                DrawingMarkup.inspection_run_id == highlight_run_id,
+            )
+        )
     if page is not None:
         query = query.filter(DrawingMarkup.page == page)
     if inspection_type:
@@ -225,6 +336,8 @@ def replace_markup_with_pieces(
                     inspection_type=row.inspection_type,
                     status=row.status,
                     color=row.color,
+                    inspection_run_id=row.inspection_run_id,
+                    is_inspection_highlight=bool(row.is_inspection_highlight),
                     commit=False,
                 )
             )
@@ -237,10 +350,24 @@ def replace_markup_with_pieces(
     return created
 
 
-def summary(db: Session, drawing_id: int, page: int | None = None) -> list[dict[str, Any]]:
+def summary(
+    db: Session, drawing_id: int, page: int | None = None, inspection_run_id: int | None = None
+) -> list[dict[str, Any]]:
     query = db.query(DrawingMarkup.inspection_type, DrawingMarkup.status, func.count(DrawingMarkup.id)).filter(
         DrawingMarkup.drawing_id == drawing_id, DrawingMarkup.deleted_at.is_(None)
     )
+    highlight_run_id: int | None = None
+    if inspection_run_id is not None and run_belongs_to_drawing(db, drawing_id, inspection_run_id) is not None:
+        highlight_run_id = int(inspection_run_id)
+    if highlight_run_id is None:
+        query = query.filter(DrawingMarkup.is_inspection_highlight.is_(False))
+    else:
+        query = query.filter(
+            or_(
+                DrawingMarkup.is_inspection_highlight.is_(False),
+                DrawingMarkup.inspection_run_id == highlight_run_id,
+            )
+        )
     if page is not None:
         query = query.filter(DrawingMarkup.page == page)
     rows = query.group_by(DrawingMarkup.inspection_type, DrawingMarkup.status).all()

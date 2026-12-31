@@ -80,6 +80,13 @@ describe("inspection highlight metadata & validation", () => {
     expect(isInspectionHighlightMarkup({ kind: "polyline", label })).toBe(true);
     expect(isInspectionHighlightMarkup({ kind: "polyline", label: INSPECTED_LABEL })).toBe(true);
     expect(isInspectionHighlightMarkup({ kind: "rect", label })).toBe(false);
+    expect(
+      isInspectionHighlightMarkup({
+        kind: "polyline",
+        label: "plain",
+        isInspectionHighlight: true,
+      }),
+    ).toBe(true);
     expect(parseInspectionHighlightLabel("Inspected:not-valid-json")).toBeNull();
   });
 });

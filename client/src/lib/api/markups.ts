@@ -77,11 +77,40 @@ async function callArray<T>(opts: ApiOptions, path: string, init?: RequestInit):
   return body as T[];
 }
 
-export const listMarkups = (o: ApiOptions, drawingId: number, page?: number) =>
-  callArray<DrawingMarkup>(o, `/api/drawings/${drawingId}/markups${page ? `?page=${page}` : ""}`);
+function markupQuery(page?: number, inspectionRunId?: number | null): string {
+  const params = new URLSearchParams();
+  if (page) params.set("page", String(page));
+  if (inspectionRunId != null) params.set("inspection_run_id", String(inspectionRunId));
+  const query = params.toString();
+  return query ? `?${query}` : "";
+}
 
-export const markupSummary = (o: ApiOptions, drawingId: number, page?: number) =>
-  callArray<MarkupSummaryRow>(o, `/api/drawings/${drawingId}/markups/summary${page ? `?page=${page}` : ""}`);
+function runQuery(inspectionRunId?: number | null): string {
+  if (inspectionRunId == null) return "";
+  return `?inspection_run_id=${inspectionRunId}`;
+}
+
+export const listMarkups = (
+  o: ApiOptions,
+  drawingId: number,
+  page?: number,
+  inspectionRunId?: number | null,
+) =>
+  callArray<DrawingMarkup>(
+    o,
+    `/api/drawings/${drawingId}/markups${markupQuery(page, inspectionRunId)}`,
+  );
+
+export const markupSummary = (
+  o: ApiOptions,
+  drawingId: number,
+  page?: number,
+  inspectionRunId?: number | null,
+) =>
+  callArray<MarkupSummaryRow>(
+    o,
+    `/api/drawings/${drawingId}/markups/summary${markupQuery(page, inspectionRunId)}`,
+  );
 
 function markupBody(body: NewMarkup): Record<string, unknown> {
   return {
@@ -92,6 +121,8 @@ function markupBody(body: NewMarkup): Record<string, unknown> {
     inspection_type: body.inspectionType ?? null,
     status: body.status ?? null,
     color: body.color ?? null,
+    inspection_run_id: body.inspectionRunId ?? null,
+    is_inspection_highlight: Boolean(body.isInspectionHighlight),
   };
 }
 
@@ -107,8 +138,13 @@ export const createMarkups = (o: ApiOptions, drawingId: number, bodies: NewMarku
     body: JSON.stringify({ markups: bodies.map(markupBody) }),
   });
 
-export const replaceMarkupPieces = (o: ApiOptions, id: number, pieces: Pt[][]) =>
-  callArray<DrawingMarkup>(o, `/api/markups/${id}/pieces`, {
+export const replaceMarkupPieces = (
+  o: ApiOptions,
+  id: number,
+  pieces: Pt[][],
+  inspectionRunId?: number | null,
+) =>
+  callArray<DrawingMarkup>(o, `/api/markups/${id}/pieces${runQuery(inspectionRunId)}`, {
     method: "PUT",
     body: JSON.stringify({ pieces }),
   });
@@ -116,6 +152,7 @@ export const replaceMarkupPieces = (o: ApiOptions, id: number, pieces: Pt[][]) =
 export const patchMarkup = (
   o: ApiOptions, id: number,
   changes: { points?: Pt[]; label?: string | null; inspectionType?: string | null; status?: string | null; color?: string | null },
+  inspectionRunId?: number | null,
 ) => {
   const body: Record<string, unknown> = {};
   if (changes.points !== undefined) body.points = changes.points;
@@ -123,7 +160,8 @@ export const patchMarkup = (
   if (changes.inspectionType !== undefined) body.inspection_type = changes.inspectionType;
   if (changes.status !== undefined) body.status = changes.status;
   if (changes.color !== undefined) body.color = changes.color;
-  return call<DrawingMarkup>(o, `/api/markups/${id}`, { method: "PATCH", body: JSON.stringify(body) });
+  return call<DrawingMarkup>(o, `/api/markups/${id}${runQuery(inspectionRunId)}`, { method: "PATCH", body: JSON.stringify(body) });
 };
 
-export const deleteMarkup = (o: ApiOptions, id: number) => call<void>(o, `/api/markups/${id}`, { method: "DELETE" });
+export const deleteMarkup = (o: ApiOptions, id: number, inspectionRunId?: number | null) =>
+  call<void>(o, `/api/markups/${id}${runQuery(inspectionRunId)}`, { method: "DELETE" });

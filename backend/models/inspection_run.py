@@ -29,6 +29,7 @@ from sqlalchemy import (
     JSON,
     String,
     Text,
+    UniqueConstraint,
 )
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
@@ -46,6 +47,11 @@ class InspectionRun(Base):
         CheckConstraint(
             "status in ('queued','processing','complete','indexed','failed')",
             name="ck_inspection_runs_status",
+        ),
+        UniqueConstraint(
+            "id",
+            "master_drawing_id",
+            name="uq_inspection_runs_id_master_drawing",
         ),
         Index("ix_inspection_runs_project_id", "project_id"),
         Index("ix_inspection_runs_master_drawing_id", "master_drawing_id"),

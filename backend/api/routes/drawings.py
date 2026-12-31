@@ -1,4 +1,4 @@
-from errors import BadRequest, Conflict, DrawingNotFound, NotFound, UploadInvalid
+from errors import BadRequest, Conflict, DrawingNotFound, InspectionRunNotFound, NotFound, UploadInvalid
 from typing import List, Optional, cast
 
 from fastapi import APIRouter, Depends, File, Query, UploadFile
@@ -407,6 +407,11 @@ def list_drawing_overlays(
     drawing = service.get_drawing(project_id, drawing_id)
     if not drawing:
         raise DrawingNotFound("Drawing not found")
+
+    if inspection_run_id is not None:
+        run = service.get_inspection_run(project_id, inspection_run_id)
+        if run is None or int(run.master_drawing_id) != int(drawing_id):
+            raise InspectionRunNotFound("Inspection run not found")
 
     overlays = service.list_drawing_overlays(
         master_drawing_id=drawing_id,

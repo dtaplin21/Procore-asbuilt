@@ -32,7 +32,22 @@ describe("useObjectsQueryParams", () => {
     expect(result.current.overlayId).toBe("42");
   });
 
-  it("setDrawing updates projectId/drawingId and clears run+overlay", () => {
+  it("setDrawing keeps run inside a project and still clears overlay", () => {
+    const { result } = renderHook(() => useObjectsQueryParams(), {
+      wrapper: wrapper(["/objects?projectId=2&drawingId=8&run=15&overlay=42"]),
+    });
+
+    act(() => {
+      result.current.setDrawing("2", "9");
+    });
+
+    expect(result.current.projectId).toBe("2");
+    expect(result.current.drawingId).toBe("9");
+    expect(result.current.runId).toBe("15");
+    expect(result.current.overlayId).toBeUndefined();
+  });
+
+  it("setDrawing clears run when the project changes", () => {
     const { result } = renderHook(() => useObjectsQueryParams(), {
       wrapper: wrapper(["/objects?projectId=2&drawingId=8&run=15&overlay=42"]),
     });
@@ -149,17 +164,17 @@ describe("useObjectsQueryParams — regionId (PR5)", () => {
     expect(result.current.regionId).toBeUndefined();
   });
 
-  it("setDrawing clears regionId along with run and overlay", () => {
+  it("setDrawing clears regionId and overlay while keeping run in the same project", () => {
     const { result } = renderHook(() => useObjectsQueryParams(), {
       wrapper: wrapper(["/objects?projectId=2&drawingId=8&run=15&overlay=42&region=7"]),
     });
 
     act(() => {
-      result.current.setDrawing("3", "9");
+      result.current.setDrawing("2", "9");
     });
 
     expect(result.current.regionId).toBeUndefined();
-    expect(result.current.runId).toBeUndefined();
+    expect(result.current.runId).toBe("15");
     expect(result.current.overlayId).toBeUndefined();
   });
 });

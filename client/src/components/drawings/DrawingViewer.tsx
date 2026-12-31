@@ -73,6 +73,9 @@ type Props = {
   projectId?: number | null;
   /** When set, overlays are limited to this inspection run (e.g. Objects `?run=`). */
   inspectionRunId?: number | null;
+  /** True when the selected run belongs to the open drawing. */
+  inspectionHighlightEnabled?: boolean;
+  inspectionLabel?: string | null;
   /** When provided, skips internal overlay fetch (parent owns the query). */
   overlays?: DrawingOverlay[];
   /** Loading state when `overlays` is supplied by the parent. */
@@ -107,6 +110,8 @@ export default function DrawingViewer({
   drawing,
   projectId: projectIdProp,
   inspectionRunId = null,
+  inspectionHighlightEnabled,
+  inspectionLabel = null,
   overlays: overlaysProp,
   overlaysLoading: overlaysLoadingProp,
   focusedOverlayId = null,
@@ -137,10 +142,12 @@ export default function DrawingViewer({
   const [hoveredRegion, setHoveredRegion] = useState<RenderableRegion | null>(null);
   const [cursorPosition, setCursorPosition] = useState<{ x: number; y: number } | null>(null);
   const page = drawing != null && drawing.activePage >= 1 ? drawing.activePage : 1;
+  const highlightEnabled =
+    inspectionHighlightEnabled ?? inspectionRunId != null;
   const { markups, summary, error: markupError, create, createMany, update, replacePieces, remove } = useDrawingMarkups(
     drawing?.id ?? null,
     page,
-    { userName },
+    { userName, inspectionRunId: touchInspection ? inspectionRunId : null },
   );
   const [tool, setTool] = useState<MarkupTool>("select");
   const [highlightArmed, setHighlightArmed] = useState(false);
@@ -207,7 +214,7 @@ export default function DrawingViewer({
     setErasingHighlight(false);
     setSaveModalOpen(false);
     setSaveError(null);
-  }, [drawing?.id]);
+  }, [drawing?.id, inspectionRunId]);
   const [eraseError, setEraseError] = useState<string | null>(null);
   const [selectedHighlightId, setSelectedHighlightId] = useState<string | null>(null);
   const [syncingProcore, setSyncingProcore] = useState(false);
@@ -444,7 +451,7 @@ export default function DrawingViewer({
 
   const saveHighlights = useCallback(
     async (metadata: InspectionHighlightMetadata): Promise<boolean> => {
-      if (draftStrokes.length === 0 || savingHighlight) return false;
+      if (draftStrokes.length === 0 || savingHighlight || !highlightEnabled || inspectionRunId == null) return false;
       setSavingHighlight(true);
       setSaveError(null);
       const total = draftStrokes.length;
@@ -461,6 +468,8 @@ export default function DrawingViewer({
             label,
             status: metadata.result,
             color: stroke.color,
+            inspectionRunId,
+            isInspectionHighlight: true,
           })),
         );
         if (!made || made.length !== total) {
@@ -489,7 +498,7 @@ export default function DrawingViewer({
         setSavingHighlight(false);
       }
     },
-    [createMany, draftStrokes, drawingDiscrepanciesQuery, inspectionLinksQuery, page, savingHighlight],
+    [createMany, draftStrokes, drawingDiscrepanciesQuery, highlightEnabled, inspectionLinksQuery, inspectionRunId, page, savingHighlight],
   );
 
   const resolvedProjectId = projectIdProp ?? drawing?.projectId ?? null;
@@ -678,27 +687,28 @@ export default function DrawingViewer({
           color={highlightColor}
           thickness={highlightThickness}
           fullScreen={fullScreen}
+          inspectionSelected={highlightEnabled}
           unsavedCount={draftStrokes.length}
           hasAnyHighlights={draftStrokes.length > 0 || savedHighlights.length > 0}
           saving={savingHighlight}
           onToggleArmed={() => {
-            if (!fullScreen) return;
+            if (!fullScreen || !highlightEnabled) return;
             setErasingHighlight(false);
             setHighlightArmed((armed) => !armed);
           }}
           onToggleErasing={() => {
-            if (!fullScreen) return;
+            if (!fullScreen || !highlightEnabled) return;
             setHighlightArmed(false);
             setErasingHighlight((erasing) => !erasing);
           }}
           onColor={(next) => {
-            if (!fullScreen) return;
+            if (!fullScreen || !highlightEnabled) return;
             setHighlightColor(next);
             setErasingHighlight(false);
             setHighlightArmed(true);
           }}
           onThickness={(next) => {
-            if (!fullScreen) return;
+            if (!fullScreen || !highlightEnabled) return;
             setHighlightThickness(next);
           }}
           onUndo={() => setDraftStrokes((current) => current.slice(0, -1))}
@@ -865,8 +875,8 @@ export default function DrawingViewer({
                   </div>
                   {touchInspection ? (
                     <TouchHighlightLayer
-                      armed={fullScreen && highlightArmed && !erasingHighlight && !savingHighlight}
-                      erasing={fullScreen && erasingHighlight && !savingHighlight}
+                      armed={fullScreen && highlightEnabled && highlightArmed && !erasingHighlight && !savingHighlight}
+                      erasing={fullScreen && highlightEnabled && erasingHighlight && !savingHighlight}
                       color={highlightColor}
                       strokeWidth={highlightThickness}
                       saved={savedHighlights}
@@ -970,6 +980,8 @@ export default function DrawingViewer({
           strokeCount={draftStrokes.length}
           saving={savingHighlight}
           error={saveError}
+          inspectionRunId={inspectionRunId}
+          inspectionLabel={inspectionLabel}
           onOpenChange={(nextOpen) => {
             setSaveModalOpen(nextOpen);
             if (!nextOpen) setSaveError(null);

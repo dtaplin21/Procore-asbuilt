@@ -67,6 +67,11 @@ vi.mock("@/hooks/use-inspection-runs", () => ({
     isLoading: false,
     isError: false,
   }),
+  useInspectionRun: () => ({
+    data: null,
+    isLoading: false,
+    isError: false,
+  }),
   useDrawingOverlays: () => ({
     data: [],
     isLoading: false,

@@ -207,6 +207,24 @@ def list_inspection_runs(
     )
 
 
+@router.get(
+    "/{project_id}/inspections/runs/{run_id}",
+    response_model=InspectionRunResponse,
+)
+def get_inspection_run(
+    project_id: int,
+    run_id: int,
+    db: Session = Depends(get_db),
+) -> InspectionRunResponse:
+    """Return one inspection run that belongs to this project."""
+    storage = StorageService(db)
+    _ensure_project_exists(storage, project_id)
+    run = storage.get_inspection_run(project_id, run_id)
+    if run is None:
+        raise InspectionRunNotFound("Inspection run not found")
+    return inspection_run_to_response(db, run)
+
+
 def _queue_inspection_run_job(
     db: Session,
     *,

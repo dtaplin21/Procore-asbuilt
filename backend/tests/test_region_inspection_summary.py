@@ -144,7 +144,15 @@ class TestBuildRegionInspectionSummary:
             tags_json={"inspectionStatuses": ["Approved As Noted"]},
         )
 
-        entry = build_region_inspection_summary(db_session, master_id)[0]
+        omitted = build_region_inspection_summary(db_session, master_id)[0]
+        assert omitted.state == RegionViewerState.HIDDEN
+        assert omitted.inspection_status_display is None
+        assert omitted.latest_overlay_id is None
+        assert omitted.latest_inspection_run_id is None
+
+        entry = build_region_inspection_summary(
+            db_session, master_id, inspection_run_id=cast(int, run.id)
+        )[0]
         assert entry.state == RegionViewerState.INSPECTED
         assert entry.inspection_status_display == "Approved As Noted"
         assert entry.latest_overlay_id == cast(int, overlay.id)
@@ -168,7 +176,9 @@ class TestBuildRegionInspectionSummary:
             tags_json={"inspectionStatuses": ["Rejected"]},
         )
 
-        entry = build_region_inspection_summary(db_session, master_id)[0]
+        entry = build_region_inspection_summary(
+            db_session, master_id, inspection_run_id=cast(int, run.id)
+        )[0]
         assert entry.inspection_status_display == "Rejected"
 
     def test_latest_overlay_by_uploaded_at_wins_when_region_has_multiple(
@@ -198,9 +208,20 @@ class TestBuildRegionInspectionSummary:
             tags_json={"inspectionStatuses": ["Rejected"]},
         )
 
-        entry = build_region_inspection_summary(db_session, master_id)[0]
+        omitted = build_region_inspection_summary(db_session, master_id)[0]
+        assert omitted.state == RegionViewerState.HIDDEN
+        assert omitted.latest_overlay_id is None
+
+        entry = build_region_inspection_summary(
+            db_session, master_id, inspection_run_id=cast(int, run2.id)
+        )[0]
         assert entry.latest_overlay_id == cast(int, latest.id)
         assert entry.inspection_status_display == "Rejected"
+
+        earlier = build_region_inspection_summary(
+            db_session, master_id, inspection_run_id=cast(int, run1.id)
+        )[0]
+        assert earlier.inspection_status_display == "Approved"
 
     def test_procore_inspection_id_included_when_run_is_synced(
         self, db_session, project, sample_pdf_drawing
@@ -220,7 +241,9 @@ class TestBuildRegionInspectionSummary:
             tags_json={"inspectionStatuses": ["Approved"]},
         )
 
-        entry = build_region_inspection_summary(db_session, master_id)[0]
+        entry = build_region_inspection_summary(
+            db_session, master_id, inspection_run_id=cast(int, run.id)
+        )[0]
         assert entry.procore_inspection_id == "PROCORE-123"
 
     def test_procore_inspection_id_is_none_when_run_not_synced(
@@ -239,7 +262,9 @@ class TestBuildRegionInspectionSummary:
             tags_json={"inspectionStatuses": ["Approved"]},
         )
 
-        entry = build_region_inspection_summary(db_session, master_id)[0]
+        entry = build_region_inspection_summary(
+            db_session, master_id, inspection_run_id=cast(int, run.id)
+        )[0]
         assert entry.procore_inspection_id is None
 
     def test_overlays_with_no_region_id_are_ignored(
@@ -258,7 +283,9 @@ class TestBuildRegionInspectionSummary:
             tags_json={"inspectionStatuses": ["Approved"]},
         )
 
-        entry = build_region_inspection_summary(db_session, master_id)[0]
+        entry = build_region_inspection_summary(
+            db_session, master_id, inspection_run_id=cast(int, run.id)
+        )[0]
         assert entry.state == RegionViewerState.HIDDEN
 
     def test_multiple_regions_mixed_states(
@@ -279,7 +306,10 @@ class TestBuildRegionInspectionSummary:
         )
 
         by_id = {
-            e.region_id: e for e in build_region_inspection_summary(db_session, master_id)
+            e.region_id: e
+            for e in build_region_inspection_summary(
+                db_session, master_id, inspection_run_id=cast(int, run.id)
+            )
         }
         assert by_id[cast(int, r1.id)].state == RegionViewerState.INSPECTED
         assert len(by_id) == 2
@@ -303,7 +333,9 @@ class TestBuildRegionInspectionSummary:
             tags_json={"inspectionStatuses": ["Approved"]},
         )
 
-        entry = build_region_inspection_summary(db_session, master_id)[0]
+        entry = build_region_inspection_summary(
+            db_session, master_id, inspection_run_id=cast(int, run.id)
+        )[0]
         assert entry.inspection_date == date(2026, 6, 24)
 
     def test_bbox_is_fractional(self, db_session, sample_pdf_drawing) -> None:
@@ -358,8 +390,18 @@ class TestRegionInspectionSummaryRoute:
             tags_json={"inspectionStatuses": ["Approved As Noted"]},
         )
 
-        response = client.get(
+        omitted = client.get(
             f"/api/projects/{project_id}/drawings/{master_id}/region-inspection-summary"
+        )
+        assert omitted.status_code == 200
+        omitted_items = omitted.json()["items"]
+        assert len(omitted_items) == 2
+        assert all(entry["state"] == "hidden" for entry in omitted_items)
+        assert all(entry["inspectionStatusDisplay"] is None for entry in omitted_items)
+
+        response = client.get(
+            f"/api/projects/{project_id}/drawings/{master_id}/region-inspection-summary",
+            params={"inspection_run_id": cast(int, run.id)},
         )
         assert response.status_code == 200
         items = response.json()["items"]

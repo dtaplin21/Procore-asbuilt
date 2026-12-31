@@ -148,8 +148,13 @@ def _uploaded_at(overlay: DrawingOverlay) -> datetime:
 def build_region_inspection_summary(
     db: Session,
     master_drawing_id: int | str,
+    inspection_run_id: int | None = None,
 ) -> list[RegionInspectionSummaryEntry]:
-    """Build summary rows for every backend region on a master drawing."""
+    """Build summary rows for every backend region on a master drawing.
+
+    Inspection fields are filled only when ``inspection_run_id`` is given.
+    Omitting the run leaves every region hidden with empty inspection data.
+    """
     drawing_id = int(master_drawing_id)
     regions = (
         db.query(DrawingRegion)
@@ -160,14 +165,17 @@ def build_region_inspection_summary(
     if not regions:
         return []
 
-    overlays = (
-        db.query(DrawingOverlay)
-        .filter(
-            DrawingOverlay.master_drawing_id == drawing_id,
-            DrawingOverlay.region_id.isnot(None),
+    overlays: list[DrawingOverlay] = []
+    if inspection_run_id is not None:
+        overlays = (
+            db.query(DrawingOverlay)
+            .filter(
+                DrawingOverlay.master_drawing_id == drawing_id,
+                DrawingOverlay.region_id.isnot(None),
+                DrawingOverlay.inspection_run_id == inspection_run_id,
+            )
+            .all()
         )
-        .all()
-    )
 
     latest_overlay_by_region: dict[int, DrawingOverlay] = {}
     for overlay in overlays:

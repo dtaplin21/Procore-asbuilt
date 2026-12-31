@@ -9,7 +9,8 @@ import database
 from api.routes import drawing_markups as routes
 from api.error_handlers import register_error_handlers
 from models.drawing_markup import DrawingMarkup
-from models.models import Company, Drawing, Project
+from models.inspection_run import InspectionRun
+from models.models import Company, Drawing, EvidenceRecord, Project
 from services import drawing_markups as svc
 
 
@@ -23,6 +24,8 @@ def client():
             Company.__table__,
             Project.__table__,
             Drawing.__table__,
+            EvidenceRecord.__table__,
+            InspectionRun.__table__,
             DrawingMarkup.__table__,
         ],
     )
@@ -37,6 +40,10 @@ def client():
     s.add(Company(id=1, name="Co", procore_company_id="co-markups"))
     s.add(Project(id=1, company_id=1, procore_project_id="1348", name="Markups"))
     s.add(Drawing(id=1722, project_id=1, source="upload", name="Master.pdf"))
+    s.add(Drawing(id=1723, project_id=1, source="upload", name="Other.pdf"))
+    s.add(InspectionRun(id=41, project_id=1, master_drawing_id=1722, status="queued"))
+    s.add(InspectionRun(id=42, project_id=1, master_drawing_id=1722, status="queued"))
+    s.add(InspectionRun(id=43, project_id=1, master_drawing_id=1723, status="queued"))
     s.commit()
     s.close()
     assert routes.get_db is database.get_db
@@ -106,3 +113,87 @@ def test_service_rejects_non_numbers_and_nan():
         svc.clean_points("polyline", [[0, 0], ["a", 1]])
     with pytest.raises(svc.MarkupError):
         svc.clean_points("polyline", [[0, 0], [float("nan"), 0.5]])
+
+
+HIGHLIGHT = {
+    "kind": "polyline",
+    "points": [[0.2, 0.2], [0.4, 0.4]],
+    "label": "Inspected",
+    "status": "Passed",
+    "is_inspection_highlight": True,
+}
+
+
+def test_list_returns_highlights_only_for_the_requested_run(client):
+    plain = client.post("/api/drawings/1722/markups", json=BODY).json()
+    first = client.post(
+        "/api/drawings/1722/markups",
+        json={**HIGHLIGHT, "inspection_run_id": 41},
+    )
+    second = client.post(
+        "/api/drawings/1722/markups",
+        json={**HIGHLIGHT, "inspection_run_id": 42, "label": "Inspected:{\"inspectionNumber\":\"42\",\"notes\":\"b\"}"},
+    )
+    assert first.status_code == 201, first.text
+    assert second.status_code == 201, second.text
+    omitted = client.get("/api/drawings/1722/markups").json()
+    assert [row["id"] for row in omitted] == [plain["id"]]
+    scoped = client.get("/api/drawings/1722/markups", params={"inspection_run_id": 41}).json()
+    assert {row["id"] for row in scoped} == {plain["id"], first.json()["id"]}
+    other_drawing = client.get("/api/drawings/1722/markups", params={"inspection_run_id": 43}).json()
+    assert [row["id"] for row in other_drawing] == [plain["id"]]
+
+
+def test_highlight_create_requires_run_and_rejects_foreign_or_cross_drawing_runs(client):
+    missing = client.post("/api/drawings/1722/markups", json=HIGHLIGHT)
+    assert missing.status_code == 422
+    cross = client.post(
+        "/api/drawings/1722/markups",
+        json={**HIGHLIGHT, "inspection_run_id": 43},
+    )
+    assert cross.status_code == 422
+    unknown = client.post(
+        "/api/drawings/1722/markups",
+        json={**HIGHLIGHT, "inspection_run_id": 999},
+    )
+    assert unknown.status_code == 404
+    non_highlight = client.post(
+        "/api/drawings/1722/markups",
+        json={**BODY, "inspection_run_id": 41},
+    )
+    assert non_highlight.status_code == 422
+
+
+def test_highlight_mutations_are_scoped_to_the_row_run(client):
+    created = client.post(
+        "/api/drawings/1722/markups",
+        json={**HIGHLIGHT, "inspection_run_id": 41},
+    ).json()
+    mid = created["id"]
+    assert created["isInspectionHighlight"] is True
+    assert created["inspectionRunId"] == 41
+    assert client.patch(f"/api/markups/{mid}", json={"status": "Failed"}).status_code == 422
+    assert (
+        client.patch(
+            f"/api/markups/{mid}",
+            params={"inspection_run_id": 42},
+            json={"status": "Failed"},
+        ).status_code
+        == 422
+    )
+    ok = client.patch(
+        f"/api/markups/{mid}",
+        params={"inspection_run_id": 41},
+        json={"status": "Failed"},
+    )
+    assert ok.status_code == 200 and ok.json()["status"] == "Failed"
+    pieces = client.put(
+        f"/api/markups/{mid}/pieces",
+        params={"inspection_run_id": 41},
+        json={"pieces": [[[0.2, 0.2], [0.3, 0.3]], [[0.35, 0.35], [0.4, 0.4]]]},
+    )
+    assert pieces.status_code == 200
+    assert all(row["inspectionRunId"] == 41 and row["isInspectionHighlight"] is True for row in pieces.json())
+    assert client.delete(f"/api/markups/{mid}", params={"inspection_run_id": 42}).status_code == 422
+    live_id = pieces.json()[0]["id"]
+    assert client.delete(f"/api/markups/{live_id}", params={"inspection_run_id": 41}).status_code == 204

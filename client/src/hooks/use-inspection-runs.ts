@@ -21,7 +21,6 @@ import {
 import { invalidateProjectDrawingListQueries } from "@/lib/api/drawings";
 import {
   fetchDrawingOverlays,
-  fetchLatestRunOverlays,
   invalidateOverlaysForRun,
   overlaysQueryKey,
 } from "@/lib/api/overlays";
@@ -30,6 +29,7 @@ import { requestJson, resolveFetchUrl } from "@/lib/api/http";
 export type InspectionRunsFilters = {
   masterDrawingId?: number | null;
   status?: string | null;
+  limit?: number | null;
 };
 
 /** Canonical GET path for inspection runs — shared by sidebar, writeback, and invalidation. */
@@ -43,6 +43,9 @@ export function buildInspectionRunsUrl(
   }
   if (filters?.status) {
     params.set("status", filters.status);
+  }
+  if (filters?.limit != null) {
+    params.set("limit", String(filters.limit));
   }
   const query = params.toString();
   return `/api/projects/${projectId}/inspections/runs${query ? `?${query}` : ""}`;
@@ -63,6 +66,23 @@ export async function fetchInspectionRuns(
   return requestJson<InspectionRunListResponse>(
     buildInspectionRunsUrl(projectId, filters)
   );
+}
+
+export async function fetchInspectionRun(
+  projectId: number,
+  runId: number,
+): Promise<InspectionRun> {
+  return requestJson<InspectionRun>(
+    `/api/projects/${projectId}/inspections/runs/${runId}`,
+  );
+}
+
+export function useInspectionRun(projectId: number | null, runId: number | null) {
+  return useQuery<InspectionRun>({
+    queryKey: ["inspection-run", projectId, runId],
+    queryFn: () => fetchInspectionRun(projectId as number, runId as number),
+    enabled: projectId != null && runId != null && projectId > 0 && runId > 0,
+  });
 }
 
 export function useInspectionRuns(
@@ -187,8 +207,7 @@ export { overlaysQueryKey };
 export interface UseDrawingOverlaysOptions {
   projectId: string | undefined;
   drawingId: string | undefined;
-  /** Specific run to show overlays for. If omitted/null, shows the
-   * latest complete run's overlays (per merge plan Phase 2 default). */
+  /** Specific run to show overlays for. If omitted/null, no overlays load. */
   runId?: string | null;
   enabled?: boolean;
 }
@@ -202,16 +221,14 @@ export function useDrawingOverlays({
   return useQuery<DrawingOverlay[]>({
     queryKey: overlaysQueryKey(drawingId ?? "", runId),
     queryFn: () => {
-      if (!projectId || !drawingId) {
+      if (!projectId || !drawingId || !runId) {
         return Promise.resolve([]);
       }
-      return runId
-        ? fetchDrawingOverlays({
-            projectId,
-            drawingId,
-            inspectionRunId: runId,
-          })
-        : fetchLatestRunOverlays(projectId, drawingId);
+      return fetchDrawingOverlays({
+        projectId,
+        drawingId,
+        inspectionRunId: runId,
+      });
     },
     enabled: enabled && Boolean(projectId && drawingId),
     staleTime: 60_000,

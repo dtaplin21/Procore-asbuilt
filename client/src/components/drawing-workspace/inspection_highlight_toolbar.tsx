@@ -15,6 +15,8 @@ export interface InspectionHighlightToolbarProps {
   thickness?: HighlightThickness;
   /** Highlighting is only allowed in full screen mode. */
   fullScreen?: boolean;
+  /** Highlighting stays locked until a run for the open drawing is selected. */
+  inspectionSelected?: boolean;
   unsavedCount: number;
   hasAnyHighlights?: boolean;
   saving: boolean;
@@ -32,6 +34,7 @@ export function InspectionHighlightToolbar({
   color,
   thickness = DEFAULT_HIGHLIGHT_THICKNESS,
   fullScreen = true,
+  inspectionSelected = true,
   unsavedCount,
   hasAnyHighlights = unsavedCount > 0,
   saving,
@@ -42,7 +45,7 @@ export function InspectionHighlightToolbar({
   onUndo,
   onSave,
 }: InspectionHighlightToolbarProps) {
-  const locked = !fullScreen || saving;
+  const locked = !fullScreen || saving || !inspectionSelected;
 
   return (
     <div
@@ -50,7 +53,9 @@ export function InspectionHighlightToolbar({
       data-testid="inspection-highlight-toolbar"
     >
       <p className="text-xs text-slate-600 sm:text-sm">
-        {!fullScreen
+        {!inspectionSelected
+          ? "Select an inspection for this drawing before highlighting."
+          : !fullScreen
           ? "Open Full view to highlight or erase on the drawing."
           : erasing
             ? "Erase mode: tap or drag across any highlight to remove it."
@@ -141,7 +146,7 @@ export function InspectionHighlightToolbar({
             className="min-h-11 touch-manipulation px-3.5 text-sm sm:min-h-12 sm:px-4 sm:text-base"
             aria-pressed={fullScreen && erasing}
             data-testid="highlight-erase-button"
-            disabled={!fullScreen || !hasAnyHighlights || saving}
+            disabled={!fullScreen || !inspectionSelected || !hasAnyHighlights || saving}
             onClick={onToggleErasing}
           >
             <Eraser className="mr-2 h-5 w-5" />
@@ -155,7 +160,7 @@ export function InspectionHighlightToolbar({
           variant="outline"
           className="min-h-11 touch-manipulation px-3.5 text-sm sm:min-h-12 sm:px-4 sm:text-base"
           data-testid="highlight-undo-button"
-          disabled={!fullScreen || unsavedCount === 0 || saving}
+          disabled={!fullScreen || !inspectionSelected || unsavedCount === 0 || saving}
           onClick={onUndo}
         >
           <Undo2 className="mr-2 h-5 w-5" />
@@ -167,7 +172,7 @@ export function InspectionHighlightToolbar({
           size="lg"
           className="min-h-11 touch-manipulation px-3.5 text-sm sm:min-h-12 sm:px-4 sm:text-base"
           data-testid="highlight-save-button"
-          disabled={!fullScreen || unsavedCount === 0 || saving}
+          disabled={!fullScreen || !inspectionSelected || unsavedCount === 0 || saving}
           onClick={onSave}
         >
           <Save className="mr-2 h-5 w-5" />

@@ -42,11 +42,20 @@ export function drawingRegionsQueryKey(
 export function regionInspectionSummaryQueryKey(
   projectId: string | number,
   masterDrawingId: string | number,
+  inspectionRunId?: string | number | null,
 ) {
+  if (inspectionRunId == null || inspectionRunId === "") {
+    return [
+      "region-inspection-summary",
+      String(projectId),
+      String(masterDrawingId),
+    ] as const;
+  }
   return [
     "region-inspection-summary",
     String(projectId),
     String(masterDrawingId),
+    String(inspectionRunId),
   ] as const;
 }
 
@@ -57,8 +66,11 @@ function regionsBaseUrl(projectId: number, masterDrawingId: number): string {
 export function buildRegionInspectionSummaryUrl(
   projectId: number,
   masterDrawingId: number,
+  inspectionRunId?: number | null,
 ): string {
-  return `/api/projects/${projectId}/drawings/${masterDrawingId}/region-inspection-summary`;
+  const base = `/api/projects/${projectId}/drawings/${masterDrawingId}/region-inspection-summary`;
+  if (inspectionRunId == null) return base;
+  return `${base}?inspection_run_id=${inspectionRunId}`;
 }
 
 export async function fetchDrawingRegions(params: {
@@ -130,13 +142,22 @@ export async function deleteDrawingRegion(params: {
 export async function fetchRegionInspectionSummary(params: {
   projectId: string | number;
   masterDrawingId: string | number;
+  inspectionRunId?: string | number | null;
 }): Promise<RegionInspectionSummaryResponse> {
   const projectId = Number(params.projectId);
   const masterDrawingId = Number(params.masterDrawingId);
   if (!Number.isFinite(projectId) || !Number.isFinite(masterDrawingId)) {
     return { items: [] };
   }
+  const inspectionRunId =
+    params.inspectionRunId == null || params.inspectionRunId === ""
+      ? null
+      : Number(params.inspectionRunId);
   return requestJson<RegionInspectionSummaryResponse>(
-    buildRegionInspectionSummaryUrl(projectId, masterDrawingId),
+    buildRegionInspectionSummaryUrl(
+      projectId,
+      masterDrawingId,
+      inspectionRunId != null && Number.isFinite(inspectionRunId) ? inspectionRunId : null,
+    ),
   );
 }

@@ -70,10 +70,12 @@ export function useObjectsQueryParams(): UseObjectsQueryParamsResult {
         } else {
           next.delete("drawingId");
         }
-        // Changing the drawing invalidates any run/overlay/region
-        // selection from the PREVIOUS drawing — clear all rather than
-        // carry over an id that belongs to a different sheet.
-        next.delete("run");
+        const previousProjectId = prev.get("projectId");
+        // Keep the selected inspection when moving between drawings in the
+        // same project. Overlay and region focus belong to the previous sheet.
+        if (previousProjectId && previousProjectId !== projectId) {
+          next.delete("run");
+        }
         next.delete("overlay");
         next.delete("region");
         return next;

@@ -94,6 +94,14 @@ jobs:
       - name: Install Python dependencies
         run: pip install -r backend/requirements.txt
 
+      - name: Apply database migrations
+        working-directory: backend
+        env:
+          DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/procore_int
+          APP_ENV: development
+          AUTH_REQUIRED: "false"
+        run: python -m alembic upgrade head
+
       - name: Run backend pytest
         working-directory: backend
         env:

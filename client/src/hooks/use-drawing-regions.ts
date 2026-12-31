@@ -30,6 +30,7 @@ export {
 export type DrawingRegionsScope = {
   projectId: number | string | null | undefined;
   masterDrawingId: number | string | null | undefined;
+  inspectionRunId?: number | string | null | undefined;
 };
 
 function isScopeEnabled(scope: DrawingRegionsScope): boolean {
@@ -64,13 +65,15 @@ export function useDrawingRegions(scope: DrawingRegionsScope) {
 export function useRegionInspectionSummary(scope: DrawingRegionsScope) {
   const projectId = scope.projectId ?? "";
   const masterDrawingId = scope.masterDrawingId ?? "";
+  const inspectionRunId = scope.inspectionRunId ?? null;
 
   return useQuery<RegionInspectionSummaryEntry[]>({
-    queryKey: regionInspectionSummaryQueryKey(projectId, masterDrawingId),
+    queryKey: regionInspectionSummaryQueryKey(projectId, masterDrawingId, inspectionRunId),
     queryFn: async () => {
       const response = await fetchRegionInspectionSummary({
         projectId,
         masterDrawingId,
+        inspectionRunId,
       });
       return response.items;
     },

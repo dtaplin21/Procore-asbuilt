@@ -13,7 +13,8 @@ from models.drawing_overlay import DrawingOverlay, UnresolvedEvidence
 from models.inspection_run import InspectionRun
 from models.models import EvidenceDrawingLink, EvidenceRecord, InspectionResult, JobQueue
 from models.review_queue_item import ReviewQueueItem
-from errors import DrawingNotFound
+from errors import Conflict, DrawingNotFound
+from models.drawing_markup import DrawingMarkup
 from services.file_storage import get_file_path
 from services.inspection_matching_jobs import JOB_TYPE_INSPECTION_MATCH
 from services.storage import StorageService
@@ -156,6 +157,18 @@ def delete_inspection_run_from_project(
     run = storage.get_inspection_run(project_id, run_id)
     if run is None:
         return False
+
+    live_highlights = (
+        db.query(DrawingMarkup)
+        .filter(
+            DrawingMarkup.inspection_run_id == run_id,
+            DrawingMarkup.is_inspection_highlight.is_(True),
+            DrawingMarkup.deleted_at.is_(None),
+        )
+        .count()
+    )
+    if live_highlights:
+        raise Conflict("Cannot delete this inspection while highlights remain.")
 
     evidence_id = cast(Optional[int], getattr(run, "evidence_id", None))
     file_id = str(evidence_id) if evidence_id is not None else None

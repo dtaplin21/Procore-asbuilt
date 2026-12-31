@@ -11,11 +11,11 @@ PKs, normalized geometry JSON (see models.schemas.DrawingRegionCreate).
 """
 
 from __future__ import annotations
-from errors import Conflict, DrawingNotFound, NotFound, ProjectNotFound
+from errors import Conflict, DrawingNotFound, InspectionRunNotFound, NotFound, ProjectNotFound
 
 from typing import List, cast
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from api.dependencies import get_db, get_idempotency_key
@@ -88,17 +88,27 @@ def _summary_entry_response(
 def get_region_inspection_summary(
     project_id: int,
     master_drawing_id: int,
+    inspection_run_id: int | None = Query(default=None),
     db: Session = Depends(get_db),
 ) -> RegionInspectionSummaryResponse:
     """One entry per backend region: hidden or inspected, with tooltip fields.
 
     Returns 200 with an empty ``items`` list when the drawing has no regions
     yet. Still 404 when the drawing is not in the project.
+    Inspection fields stay empty unless ``inspection_run_id`` names a run on
+    this drawing.
     """
     storage = StorageService(db)
     _ensure_master_drawing_in_project(storage, project_id, master_drawing_id)
 
-    entries = build_region_inspection_summary(db, master_drawing_id)
+    if inspection_run_id is not None:
+        run = storage.get_inspection_run(project_id, inspection_run_id)
+        if run is None or int(run.master_drawing_id) != int(master_drawing_id):
+            raise InspectionRunNotFound("Inspection run not found")
+
+    entries = build_region_inspection_summary(
+        db, master_drawing_id, inspection_run_id=inspection_run_id
+    )
     return RegionInspectionSummaryResponse(
         items=[_summary_entry_response(e) for e in entries]
     )

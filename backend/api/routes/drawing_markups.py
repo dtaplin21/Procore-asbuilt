@@ -10,9 +10,10 @@ from fastapi import APIRouter, Depends, Header, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
+from api.security import require_company_membership
 from config import settings
 from database import get_db
-from models.models import Drawing
+from models.models import Drawing, Project
 from services import drawing_markups as svc
 
 router = APIRouter(tags=["drawing-markups"])
@@ -42,6 +43,8 @@ class MarkupIn(BaseModel):
     inspection_type: str | None = None
     status: str | None = None
     color: str | None = None
+    inspection_run_id: int | None = None
+    is_inspection_highlight: bool = False
 
 
 class MarkupPatch(BaseModel):
@@ -67,23 +70,62 @@ class MarkupOut(BaseModel):
     createdBy: str = Field(validation_alias="created_by")
     createdAt: datetime = Field(validation_alias="created_at")
     updatedAt: datetime = Field(validation_alias="updated_at")
+    inspectionRunId: int | None = Field(default=None, validation_alias="inspection_run_id")
+    isInspectionHighlight: bool = Field(default=False, validation_alias="is_inspection_highlight")
 
 
-def _drawing_or_404(db: Session, drawing_id: int) -> None:
-    if db.get(Drawing, drawing_id) is None:
+def _drawing_or_404(db: Session, drawing_id: int) -> Drawing:
+    drawing = db.get(Drawing, drawing_id)
+    if drawing is None:
         raise DrawingNotFound("drawing {drawing_id} not found".format(drawing_id=drawing_id), details={"drawing_id": drawing_id})
+    return drawing
+
+
+def _require_drawing_membership(request: Request, db: Session, drawing: Drawing) -> None:
+    project = db.get(Project, int(drawing.project_id))
+    if project is None:
+        raise DrawingNotFound(
+            "drawing {drawing_id} not found".format(drawing_id=drawing.id),
+            details={"drawing_id": drawing.id},
+        )
+    require_company_membership(request, db, int(project.company_id))
+
+
+def _markup_or_404(db: Session, markup_id: int):
+    row = svc.get_markup(db, markup_id)
+    if row is None:
+        raise NotFound("markup not found")
+    return row
+
+
+def _authorize_markup(request: Request, db: Session, row) -> Drawing:
+    drawing = _drawing_or_404(db, int(row.drawing_id))
+    _require_drawing_membership(request, db, drawing)
+    if bool(row.is_inspection_highlight) and row.inspection_run_id is not None:
+        svc.require_run_for_drawing(db, int(row.drawing_id), int(row.inspection_run_id))
+    return drawing
 
 
 @router.get("/api/drawings/{drawing_id}/markups", response_model=list[MarkupOut])
 def list_markups(
     drawing_id: int,
+    request: Request,
     page: int | None = Query(default=None, ge=1),
     inspection_type: str | None = None,
     status: str | None = None,
+    inspection_run_id: int | None = Query(default=None),
     db: Session = Depends(get_db),
 ):
-    _drawing_or_404(db, drawing_id)
-    return svc.list_markups(db, drawing_id, page=page, inspection_type=inspection_type, status=status)
+    drawing = _drawing_or_404(db, drawing_id)
+    _require_drawing_membership(request, db, drawing)
+    return svc.list_markups(
+        db,
+        drawing_id,
+        page=page,
+        inspection_type=inspection_type,
+        status=status,
+        inspection_run_id=inspection_run_id,
+    )
 
 
 class MarkupBatchIn(BaseModel):
@@ -95,19 +137,32 @@ class MarkupPiecesIn(BaseModel):
 
 
 @router.post("/api/drawings/{drawing_id}/markups", response_model=MarkupOut, status_code=201)
-def create_markup(drawing_id: int, body: MarkupIn, db: Session = Depends(get_db), user: str = Depends(current_user_name)):
-    _drawing_or_404(db, drawing_id)
+def create_markup(
+    drawing_id: int,
+    body: MarkupIn,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: str = Depends(current_user_name),
+):
+    drawing = _drawing_or_404(db, drawing_id)
+    _require_drawing_membership(request, db, drawing)
     return svc.create_markup(
         db, drawing_id=drawing_id, page=body.page, created_by=user, kind=body.kind, points=body.points,
         label=body.label, inspection_type=body.inspection_type, status=body.status, color=body.color,
+        inspection_run_id=body.inspection_run_id, is_inspection_highlight=body.is_inspection_highlight,
     )
 
 
 @router.post("/api/drawings/{drawing_id}/markups/batch", response_model=list[MarkupOut], status_code=201)
 def create_markups_batch(
-    drawing_id: int, body: MarkupBatchIn, db: Session = Depends(get_db), user: str = Depends(current_user_name)
+    drawing_id: int,
+    body: MarkupBatchIn,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: str = Depends(current_user_name),
 ):
-    _drawing_or_404(db, drawing_id)
+    drawing = _drawing_or_404(db, drawing_id)
+    _require_drawing_membership(request, db, drawing)
     return svc.create_markups(
         db,
         drawing_id=drawing_id,
@@ -117,30 +172,54 @@ def create_markups_batch(
 
 
 @router.put("/api/markups/{markup_id}/pieces", response_model=list[MarkupOut])
-def replace_markup_pieces(markup_id: int, body: MarkupPiecesIn, db: Session = Depends(get_db)):
-    row = svc.get_markup(db, markup_id)
-    if row is None:
-        raise NotFound("markup not found")
+def replace_markup_pieces(
+    markup_id: int,
+    body: MarkupPiecesIn,
+    request: Request,
+    inspection_run_id: int | None = Query(default=None),
+    db: Session = Depends(get_db),
+):
+    row = _markup_or_404(db, markup_id)
+    _authorize_markup(request, db, row)
+    svc.assert_markup_run_scope(row, inspection_run_id)
     return svc.replace_markup_with_pieces(db, row, body.pieces)
 
 
 @router.patch("/api/markups/{markup_id}", response_model=MarkupOut)
-def patch_markup(markup_id: int, body: MarkupPatch, db: Session = Depends(get_db)):
-    row = svc.get_markup(db, markup_id)
-    if row is None:
-        raise NotFound("markup not found")
+def patch_markup(
+    markup_id: int,
+    body: MarkupPatch,
+    request: Request,
+    inspection_run_id: int | None = Query(default=None),
+    db: Session = Depends(get_db),
+):
+    row = _markup_or_404(db, markup_id)
+    _authorize_markup(request, db, row)
+    svc.assert_markup_run_scope(row, inspection_run_id)
     return svc.update_markup(db, row, body.model_dump(exclude_unset=True))
 
 
 @router.delete("/api/markups/{markup_id}", status_code=204)
-def remove_markup(markup_id: int, db: Session = Depends(get_db)):
-    row = svc.get_markup(db, markup_id)
-    if row is None:
-        raise NotFound("markup not found")
+def remove_markup(
+    markup_id: int,
+    request: Request,
+    inspection_run_id: int | None = Query(default=None),
+    db: Session = Depends(get_db),
+):
+    row = _markup_or_404(db, markup_id)
+    _authorize_markup(request, db, row)
+    svc.assert_markup_run_scope(row, inspection_run_id)
     svc.delete_markup(db, row)
 
 
 @router.get("/api/drawings/{drawing_id}/markups/summary")
-def markup_summary(drawing_id: int, page: int | None = Query(default=None, ge=1), db: Session = Depends(get_db)) -> list[dict[str, Any]]:
-    _drawing_or_404(db, drawing_id)
-    return svc.summary(db, drawing_id, page)
+def markup_summary(
+    drawing_id: int,
+    request: Request,
+    page: int | None = Query(default=None, ge=1),
+    inspection_run_id: int | None = Query(default=None),
+    db: Session = Depends(get_db),
+) -> list[dict[str, Any]]:
+    drawing = _drawing_or_404(db, drawing_id)
+    _require_drawing_membership(request, db, drawing)
+    return svc.summary(db, drawing_id, page, inspection_run_id=inspection_run_id)

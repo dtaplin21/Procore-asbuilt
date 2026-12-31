@@ -50,7 +50,13 @@ function renderViewer() {
   });
   return render(
     <QueryClientProvider client={qc}>
-      <DrawingViewer projectId={2} drawing={sampleDrawing} touchInspection />
+      <DrawingViewer
+        projectId={2}
+        drawing={sampleDrawing}
+        touchInspection
+        inspectionRunId={15}
+        inspectionHighlightEnabled
+      />
     </QueryClientProvider>,
   );
 }
@@ -90,6 +96,7 @@ describe("DrawingViewer full-screen inspection highlighting flow", () => {
     }
     mockListMarkups.mockResolvedValue([]);
     mockMarkupSummary.mockResolvedValue([]);
+    mockCreateMarkups.mockResolvedValue([]);
   });
 
   it("shows colors & tools inside full screen, lets user trace, erase, and save with required modal form", async () => {
@@ -103,12 +110,14 @@ describe("DrawingViewer full-screen inspection highlighting flow", () => {
         [0.8, 0.2],
       ],
       label: formatInspectionHighlightLabel({
-        inspectionNumber: "INS-500",
+        inspectionNumber: "15",
         notes: "Conduit run verified",
       }),
       inspectionType: null,
       status: "Passed",
       color: "#F97316",
+      inspectionRunId: 15,
+      isInspectionHighlight: true,
       createdBy: "unknown",
       createdAt: "2026-12-10T00:00:00Z",
       updatedAt: "2026-12-10T00:00:00Z",
@@ -164,12 +173,10 @@ describe("DrawingViewer full-screen inspection highlighting flow", () => {
     // Submitting empty form is rejected
     fireEvent.click(within(modal).getByTestId("inspection-save-confirm-button"));
     expect(mockCreateMarkups).not.toHaveBeenCalled();
-    expect(within(modal).getByTestId("inspection-number-error")).toBeInTheDocument();
+    expect(within(modal).getByTestId("inspection-run-identity")).toBeInTheDocument();
+    expect(within(modal).getByTestId("inspection-result-error")).toBeInTheDocument();
 
     // Fill out required fields and save
-    fireEvent.change(within(modal).getByTestId("inspection-number-input"), {
-      target: { value: "INS-500" },
-    });
     fireEvent.click(within(modal).getByTestId("inspection-result-pass"));
     fireEvent.change(within(modal).getByTestId("inspection-notes-input"), {
       target: { value: "Conduit run verified" },
@@ -187,8 +194,10 @@ describe("DrawingViewer full-screen inspection highlighting flow", () => {
       kind: "polyline",
       color: "#F97316",
       status: "Passed",
+      inspectionRunId: 15,
+      isInspectionHighlight: true,
       label: formatInspectionHighlightLabel({
-        inspectionNumber: "INS-500",
+        inspectionNumber: "15",
         notes: "Conduit run verified",
       }),
     });
@@ -205,7 +214,7 @@ describe("DrawingViewer full-screen inspection highlighting flow", () => {
     expect(banner).toHaveAttribute("data-variant", "card");
     expect(within(frame).getByTestId("pan-zoom-overlay")).toContainElement(banner);
     expect(within(banner).getByTestId("highlight-banner-inspection-number")).toHaveTextContent(
-      "Inspection #INS-500",
+      "Inspection #15",
     );
     expect(within(banner).getByTestId("highlight-banner-status")).toHaveTextContent("Passed");
     expect(within(banner).getByTestId("highlight-banner-notes")).toHaveTextContent(
@@ -230,6 +239,22 @@ describe("DrawingViewer full-screen inspection highlighting flow", () => {
     expect(screen.getByTestId("touch-highlight-layer")).toHaveAttribute("data-armed", "true");
   });
 
+  it("keeps highlight, erase, and save locked until a run for the drawing is selected", () => {
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={qc}>
+        <DrawingViewer projectId={2} drawing={sampleDrawing} touchInspection />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Full view" }));
+    expect(screen.getByTestId("highlight-arm-button")).toBeDisabled();
+    expect(screen.getByTestId("highlight-erase-button")).toBeDisabled();
+    expect(screen.getByTestId("highlight-save-button")).toBeDisabled();
+  });
+
   it("shows an error inside the modal and preserves unsaved strokes if persistence fails", async () => {
     mockCreateMarkups.mockRejectedValue(new Error("Server unreachable"));
 
@@ -242,9 +267,6 @@ describe("DrawingViewer full-screen inspection highlighting flow", () => {
 
     fireEvent.click(screen.getByTestId("highlight-save-button"));
     const modal = screen.getByTestId("inspection-highlight-save-modal");
-    fireEvent.change(within(modal).getByTestId("inspection-number-input"), {
-      target: { value: "INS-501" },
-    });
     fireEvent.click(within(modal).getByTestId("inspection-result-fail"));
     fireEvent.change(within(modal).getByTestId("inspection-notes-input"), {
       target: { value: "Failed pressure test" },
@@ -273,6 +295,8 @@ describe("DrawingViewer full-screen inspection highlighting flow", () => {
       inspectionType: null,
       status: "Passed",
       color: "#22C55E",
+      inspectionRunId: 15,
+      isInspectionHighlight: true,
       createdBy: "unknown",
       createdAt: "2026-12-10T00:00:00Z",
       updatedAt: "2026-12-10T00:00:00Z",
@@ -297,6 +321,7 @@ describe("DrawingViewer full-screen inspection highlighting flow", () => {
         expect.anything(),
         77,
         expect.any(Array),
+        15,
       );
       expect(screen.getByRole("alert")).toHaveTextContent("Could not erase the saved highlight.");
     });

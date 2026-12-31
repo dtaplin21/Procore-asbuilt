@@ -8,7 +8,19 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    Integer,
+    String,
+    Text,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .base import Base
@@ -20,6 +32,45 @@ def _utcnow() -> datetime:
 
 class DrawingMarkup(Base):
     __tablename__ = "drawing_markups"
+    __table_args__ = (
+        # Live highlights require a run. Soft-deleted highlights may lose the run
+        # after that run is deleted so tombstones cannot pin the run forever.
+        CheckConstraint(
+            "("
+            " (is_inspection_highlight IS FALSE AND inspection_run_id IS NULL)"
+            " OR (is_inspection_highlight IS TRUE AND inspection_run_id IS NOT NULL)"
+            " OR ("
+            "      is_inspection_highlight IS TRUE"
+            "      AND deleted_at IS NOT NULL"
+            "      AND inspection_run_id IS NULL"
+            "    )"
+            ")",
+            name="ck_drawing_markups_highlight_run",
+        ),
+        ForeignKeyConstraint(
+            ["inspection_run_id"],
+            ["inspection_runs.id"],
+            ondelete="RESTRICT",
+            name="fk_drawing_markups_inspection_run_id",
+        ),
+        ForeignKeyConstraint(
+            ["inspection_run_id", "drawing_id"],
+            ["inspection_runs.id", "inspection_runs.master_drawing_id"],
+            ondelete="RESTRICT",
+            name="fk_drawing_markups_inspection_run_drawing",
+        ),
+        Index(
+            "ix_drawing_markups_drawing_id_inspection_run_id_live",
+            "drawing_id",
+            "inspection_run_id",
+            postgresql_where=text("deleted_at IS NULL"),
+        ),
+        Index(
+            "ix_drawing_markups_inspection_run_id",
+            "inspection_run_id",
+            postgresql_where=text("inspection_run_id IS NOT NULL"),
+        ),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     drawing_id: Mapped[int] = mapped_column(
@@ -38,3 +89,7 @@ class DrawingMarkup(Base):
         DateTime(timezone=True), nullable=False, default=_utcnow, onupdate=_utcnow
     )
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    inspection_run_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    is_inspection_highlight: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )

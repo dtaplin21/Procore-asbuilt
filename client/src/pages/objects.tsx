@@ -44,7 +44,7 @@ import type {
   DrawingOverlay,
   ObjectStatus,
 } from "@shared/schema";
-import { useDrawingOverlays } from "@/hooks/use-inspection-runs";
+import { useDrawingOverlays, useInspectionRun, useInspectionRuns } from "@/hooks/use-inspection-runs";
 import { useRegionInspectionSummary } from "@/hooks/use-region-inspection-summary";
 import { useCanonicalMasterDrawing } from "@/hooks/use_canonical_master_drawing";
 import { useObjectsQueryParams } from "@/hooks/use_objects_query_params";
@@ -178,6 +178,21 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
     return parseNumericParam(runIdFromUrlRaw);
   }, [runIdFromUrlRaw]);
 
+  const inspectionRunsQuery = useInspectionRuns(
+    selectedProjectId,
+    selectedMasterDrawingId != null
+      ? { masterDrawingId: selectedMasterDrawingId, limit: 100 }
+      : undefined,
+    undefined,
+  );
+  const selectedRunQuery = useInspectionRun(selectedProjectId, selectedInspectionRunId);
+  const selectedRun = selectedRunQuery.data ?? null;
+  const runBelongsToOpenDrawing =
+    selectedRun != null &&
+    selectedMasterDrawingId != null &&
+    Number(selectedRun.master_drawing_id) === selectedMasterDrawingId;
+  const overlayRunId = runBelongsToOpenDrawing ? runIdFromUrlRaw ?? null : null;
+
   const {
     data: overlays = [],
     isLoading: overlaysLoading,
@@ -186,11 +201,13 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
   } = useDrawingOverlays({
     projectId: overlayProjectId ?? undefined,
     drawingId: overlayDrawingId ?? undefined,
-    runId: runIdFromUrlRaw ?? null,
+    runId: overlayRunId,
+    enabled: runBelongsToOpenDrawing,
   });
   const regionSummaryQuery = useRegionInspectionSummary({
     projectId: selectedProjectId,
     masterDrawingId: selectedMasterDrawingId,
+    inspectionRunId: runBelongsToOpenDrawing ? selectedInspectionRunId : null,
   });
 
   const handleSelectInspectionRun = useCallback(
@@ -235,6 +252,19 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
       return;
     }
 
+    if (selectedInspectionRunId != null) {
+      if (selectedRunQuery.isPending) {
+        return;
+      }
+      const runDrawingId =
+        selectedRun != null ? Number(selectedRun.master_drawing_id) : null;
+      if (runDrawingId != null && Number.isFinite(runDrawingId) && runDrawingId > 0) {
+        setSelectedMasterDrawingId(runDrawingId);
+        setDrawing(String(selectedProjectId), String(runDrawingId));
+        return;
+      }
+    }
+
     if (canonicalMasterId != null) {
       setSelectedMasterDrawingId(canonicalMasterId);
       setDrawing(String(selectedProjectId), String(canonicalMasterId));
@@ -247,6 +277,9 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
     canonicalLoading,
     drawingIdFromUrl,
     canonicalMasterId,
+    selectedInspectionRunId,
+    selectedRunQuery.isPending,
+    selectedRun,
     setDrawing,
   ]);
 
@@ -406,6 +439,55 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
                           selectedName={masterDrawingName}
                           onSelect={handleChooseDrawing}
                         />
+                        <div className="flex min-w-[220px] flex-col gap-1">
+                          <p className="text-sm text-muted-foreground">Inspection</p>
+                          <Select
+                            value={
+                              selectedInspectionRunId != null
+                                ? String(selectedInspectionRunId)
+                                : undefined
+                            }
+                            onValueChange={(value) => {
+                              handleSelectInspectionRun(Number(value));
+                            }}
+                          >
+                            <SelectTrigger
+                              className="w-[240px]"
+                              data-testid="objects-inspection-select"
+                            >
+                              <SelectValue placeholder="Select inspection" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {(inspectionRunsQuery.data?.items ?? []).map((run) => (
+                                <SelectItem key={run.id} value={String(run.id)}>
+                                  #{run.id}
+                                  {run.inspection_type ? ` · ${run.inspection_type}` : ""}
+                                  {run.procore_inspection_id
+                                    ? ` · ${run.procore_inspection_id}`
+                                    : ""}
+                                </SelectItem>
+                              ))}
+                              {selectedRun != null &&
+                              !(inspectionRunsQuery.data?.items ?? []).some(
+                                (run) => run.id === selectedRun.id,
+                              ) ? (
+                                <SelectItem value={String(selectedRun.id)}>
+                                  #{selectedRun.id}
+                                  {selectedRun.inspection_type
+                                    ? ` · ${selectedRun.inspection_type}`
+                                    : ""}
+                                </SelectItem>
+                              ) : null}
+                            </SelectContent>
+                          </Select>
+                          {(inspectionRunsQuery.data?.total ?? 0) >
+                          (inspectionRunsQuery.data?.items.length ?? 0) ? (
+                            <p className="text-xs text-muted-foreground">
+                              Showing the newest {inspectionRunsQuery.data?.items.length} of{" "}
+                              {inspectionRunsQuery.data?.total} inspections on this drawing.
+                            </p>
+                          ) : null}
+                        </div>
                         <Button
                           type="button"
                           variant="outline"
@@ -551,6 +633,14 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
                   projectId={selectedProjectId}
                   masterDrawing={masterWorkspaceQuery.data ?? null}
                   selectedInspectionRunId={selectedInspectionRunId}
+                  inspectionHighlightEnabled={runBelongsToOpenDrawing}
+                  inspectionLabel={
+                    selectedRun?.procore_inspection_id
+                      ? `Inspection ${selectedRun.procore_inspection_id}`
+                      : selectedInspectionRunId != null
+                        ? `Inspection run #${selectedInspectionRunId}`
+                        : null
+                  }
                   overlays={overlays}
                   overlaysLoading={overlaysLoading}
                   focusedOverlayId={overlayIdFromUrlRaw ?? null}
@@ -579,10 +669,37 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
                 />
               ) : null}
 
+              {selectedInspectionRunId != null &&
+              selectedRun != null &&
+              selectedMasterDrawingId != null &&
+              !runBelongsToOpenDrawing ? (
+                <div
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950"
+                  data-testid="objects-run-other-drawing-banner"
+                >
+                  <p>
+                    This inspection belongs to another drawing. Highlights stay hidden until you
+                    open that sheet.
+                  </p>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    data-testid="objects-open-run-drawing"
+                    onClick={() => {
+                      handleChooseDrawing(Number(selectedRun.master_drawing_id));
+                    }}
+                  >
+                    Open inspection drawing
+                  </Button>
+                </div>
+              ) : null}
+
               {selectedMasterDrawingId != null ? (
                 <p className="text-sm text-muted-foreground" data-testid="touch-inspection-hint">
-                  Highlight is off until you pick a color. Drag across the sheet, then save. Saved
-                  color marks that area as inspected.
+                  {runBelongsToOpenDrawing
+                    ? "Highlight is off until you pick a color. Drag across the sheet, then save. Saved color marks that area as inspected."
+                    : "Select an inspection for this drawing before highlighting."}
                 </p>
               ) : null}
             </div>
