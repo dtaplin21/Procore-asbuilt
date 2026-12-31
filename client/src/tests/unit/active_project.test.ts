@@ -71,13 +71,15 @@ describe("replaceDashboardProjectIdInUrl", () => {
 describe("objectsSearchParamsAfterProjectChange", () => {
   it("sets projectId and strips cross-project deep-link params", () => {
     const current = new URLSearchParams(
-      "projectId=2&drawingId=8&run=15&overlay=42",
+      "projectId=2&drawingId=8&run=15&overlay=42&region=7&inspectionType=civil",
     );
     const next = objectsSearchParamsAfterProjectChange(current, 7);
     expect(next.get("projectId")).toBe("7");
     expect(next.has("drawingId")).toBe(false);
     expect(next.has("run")).toBe(false);
     expect(next.has("overlay")).toBe(false);
+    expect(next.has("region")).toBe(false);
+    expect(next.has("inspectionType")).toBe(false);
   });
 });
 

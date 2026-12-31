@@ -60,6 +60,36 @@ describe("useObjectsQueryParams", () => {
     expect(result.current.drawingId).toBe("9");
     expect(result.current.runId).toBeUndefined();
     expect(result.current.overlayId).toBeUndefined();
+    expect(result.current.inspectionType).toBeUndefined();
+  });
+
+  it("setDrawing keeps inspectionType inside a project", () => {
+    const { result } = renderHook(() => useObjectsQueryParams(), {
+      wrapper: wrapper([
+        "/objects?projectId=2&drawingId=8&inspectionType=civil&overlay=42",
+      ]),
+    });
+
+    act(() => {
+      result.current.setDrawing("2", "9");
+    });
+
+    expect(result.current.drawingId).toBe("9");
+    expect(result.current.inspectionType).toBe("civil");
+    expect(result.current.overlayId).toBeUndefined();
+  });
+
+  it("setInspectionType writes the catalog slug", () => {
+    const { result } = renderHook(() => useObjectsQueryParams(), {
+      wrapper: wrapper(["/objects?projectId=2&drawingId=8&run=15"]),
+    });
+
+    act(() => {
+      result.current.setInspectionType("mechanical-wet");
+    });
+
+    expect(result.current.inspectionType).toBe("mechanical-wet");
+    expect(result.current.runId).toBe("15");
   });
 
   it("setRun updates run and clears overlay, without touching projectId/drawingId", () => {

@@ -33,6 +33,10 @@ export type InspectionMarkupEventInput = {
   /** Snapshot at download; mismatch → conflict, no geometry remap. */
   drawingRevisionToken: string;
   page: number;
+  /** Drawing-page type-layer scope for highlight events. */
+  inspectionLayerId?: number | null;
+  /** Optional evidence-run provenance. */
+  inspectionRunId?: number | null;
   eventKind: MarkupEventKind;
   /** Stable logical markup id across create/amend/void. */
   markupEntityId: string;

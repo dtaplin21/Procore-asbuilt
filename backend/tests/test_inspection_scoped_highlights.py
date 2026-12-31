@@ -22,6 +22,7 @@ HIGHLIGHT = {
     "points": [[0.2, 0.2], [0.4, 0.4]],
     "label": "Inspected",
     "status": "Passed",
+    "inspection_type": "Civil",
     "is_inspection_highlight": True,
 }
 
@@ -157,6 +158,7 @@ def test_authorization_blocks_other_company_cross_drawing_and_cross_run(
         )
         assert created.status_code == 201, created.text
         markup_id = created.json()["id"]
+        assert created.json()["inspectionLayerId"] is not None
 
         foreign_create = owner_client.post(
             f"/api/drawings/{sample_pdf_drawing.id}/markups",
@@ -186,7 +188,7 @@ def test_authorization_blocks_other_company_cross_drawing_and_cross_run(
         assert (
             outsider_client.patch(
                 f"/api/markups/{markup_id}",
-                params={"inspection_run_id": run.id},
+                params={"inspection_type": "Civil"},
                 json={"status": "Failed"},
                 headers=ORIGIN,
             ).status_code
@@ -216,7 +218,7 @@ def test_authorization_blocks_other_company_cross_drawing_and_cross_run(
 
         cross_run = owner_client.delete(
             f"/api/markups/{other_run_markup.id}",
-            params={"inspection_run_id": run.id},
+            params={"inspection_type": "Civil"},
             headers=ORIGIN,
         )
         assert cross_run.status_code == 422

@@ -309,7 +309,10 @@ class UserSettings(Base):
 # Drawings (uploaded or from Procore)
 class Drawing(Base):
     __tablename__ = "drawings"
-    
+    __table_args__ = (
+        UniqueConstraint("id", "project_id", name="uq_drawings_id_project_id"),
+    )
+
     id = Column(Integer, primary_key=True, index=True)
     project_id = Column(Integer, ForeignKey("projects.id"), nullable=False, index=True)
     
