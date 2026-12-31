@@ -9,6 +9,7 @@ from typing import Any, Awaitable, Callable, Optional, TypeVar
 
 import httpx
 
+from errors import MissingAPIKey
 from observability.request_id import get_request_id
 
 logger = logging.getLogger("qcqa")
@@ -25,6 +26,7 @@ _AI_FAILURE_TYPES: tuple[type[BaseException], ...] = (
     KeyError,
     httpx.HTTPError,
     httpx.TimeoutException,
+    MissingAPIKey,
 )
 try:
     import openai
@@ -35,6 +37,7 @@ try:
     )
 except Exception:  # pragma: no cover - openai optional at import time
     pass
+AI_ERRORS = _AI_FAILURE_TYPES
 
 
 def reset_degraded() -> None:

@@ -870,6 +870,7 @@ async def run_procore_inspection_agent_sync(
         db,
         company_id=company_id,
         notes_conflict_checker=notes_conflict_checker,
+        embed_fn=embed_fn,
     )
     return {
         **crawl,

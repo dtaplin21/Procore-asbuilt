@@ -267,6 +267,10 @@ class AIUnavailable(AppError):
     status_code, code, default_message = 503, "AI_UNAVAILABLE", "The AI service is unavailable. Try again shortly."
 
 
+class MissingAPIKey(Exception):
+    """Raised by a real OpenAI client when ``OPENAI_API_KEY`` is not configured."""
+
+
 class InspectionPlacementError(AppError):
     """Strict-mode placement failure. ``code`` is the specific placement code."""
 

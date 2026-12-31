@@ -166,20 +166,18 @@ def test_extract_drawing_document_for_inspection_uses_master_path_when_aligned(
         page_count=1,
         words=[_word("STA 10+00")],
     )
-    ocr_doc = ExtractedDocument(
-        source_format=SourceFormat.SCANNED_PDF,
-        page_count=1,
-        words=[_word("STA 10+00")],
-    )
-
     with patch(
         "ai.pipelines.master_drawing_indexer.extract_document",
         return_value=native,
     ) as native_mock:
         with patch(
             "ai.pipelines.master_drawing_indexer.extract_document_via_ocr",
-            return_value=ocr_doc,
         ) as ocr_mock:
+            ocr_mock.return_value = ExtractedDocument(
+                source_format=SourceFormat.SCANNED_PDF,
+                page_count=1,
+                words=[],
+            )
             from ai.pipelines.master_drawing_indexer import (
                 extract_drawing_document_for_inspection,
             )

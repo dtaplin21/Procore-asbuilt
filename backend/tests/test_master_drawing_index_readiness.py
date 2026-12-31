@@ -65,7 +65,7 @@ def test_readiness_not_ready_when_index_ready_but_no_sheet_lines(
 ) -> None:
     from config import settings
 
-    monkeypatch.setattr(settings, "inspection_placement_strict", True)
+    monkeypatch.setattr(settings, "sheet_digitization_enabled", True)
     storage = StorageService(db_session)
     drawing = storage.create_drawing(
         project_id=cast(int, project.id),

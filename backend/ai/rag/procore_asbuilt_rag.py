@@ -77,41 +77,48 @@ def cosine_similarity(a: list[float], b: list[float]) -> float:
     return dot / denom
 
 
-async def embed_text(text: str) -> Optional[list[float]]:
-    """Compute an embedding vector using OpenAI ``text-embedding-3-small`` when configured."""
-    from observability.degraded import mark_degraded, with_ai_fallback
+async def _default_openai_embed(text: str) -> Optional[list[float]]:
+    """Call the real OpenAI embeddings API. Key check lives here, not in the wrapper."""
+    from errors import MissingAPIKey
 
-    api_key = settings.openai_api_key
     trimmed = text.strip()
     if not trimmed:
         return None
+    api_key = settings.openai_api_key
     if not api_key:
-        mark_degraded(
-            "AI_DEGRADED",
-            "Embedding search unavailable; using lexical ranking.",
-            feature="rag_embeddings",
-            model=EMBEDDING_MODEL,
-            error_type="MissingAPIKey",
+        raise MissingAPIKey("OPENAI_API_KEY is not set")
+
+    async with httpx.AsyncClient(timeout=20.0) as client:
+        resp = await client.post(
+            "https://api.openai.com/v1/embeddings",
+            headers={
+                "Authorization": f"Bearer {api_key}",
+                "Content-Type": "application/json",
+            },
+            json={
+                "model": EMBEDDING_MODEL,
+                "input": trimmed[:8000],
+            },
         )
-        return None
+        resp.raise_for_status()
+        data = resp.json()
+    vec = data["data"][0]["embedding"]
+    return [float(x) for x in vec] if isinstance(vec, list) else None
+
+
+async def embed_text(
+    text: str,
+    *,
+    embed_fn: Optional[EmbedFn] = None,
+) -> Optional[list[float]]:
+    """Compute an embedding vector using OpenAI, or the injected ``embed_fn`` fake."""
+    from observability.degraded import with_ai_fallback
+
+    if embed_fn is not None:
+        return await embed_fn(text)
 
     async def _call() -> Optional[list[float]]:
-        async with httpx.AsyncClient(timeout=20.0) as client:
-            resp = await client.post(
-                "https://api.openai.com/v1/embeddings",
-                headers={
-                    "Authorization": f"Bearer {api_key}",
-                    "Content-Type": "application/json",
-                },
-                json={
-                    "model": EMBEDDING_MODEL,
-                    "input": trimmed[:8000],
-                },
-            )
-            resp.raise_for_status()
-            data = resp.json()
-        vec = data["data"][0]["embedding"]
-        return [float(x) for x in vec] if isinstance(vec, list) else None
+        return await _default_openai_embed(text)
 
     return await with_ai_fallback(
         "rag_embeddings",
@@ -253,8 +260,7 @@ async def upsert_rag_document(
     embedding_model: Optional[str] = row.embedding_model if row is not None else None
 
     if needs_embed:
-        fn = embed_fn or embed_text
-        vec = await fn(content)
+        vec = await embed_text(content, embed_fn=embed_fn)
         if vec is not None:
             embedding = vec
             embedding_model = EMBEDDING_MODEL
@@ -444,8 +450,10 @@ async def retrieve_rag_context(
 
     query_vec: Optional[list[float]] = None
     if any(d.embedding_json for d in docs):
-        fn = embed_fn or embed_text
-        query_vec = await fn(f"{inspection_number or ''} {query}".strip())
+        query_vec = await embed_text(
+            f"{inspection_number or ''} {query}".strip(),
+            embed_fn=embed_fn,
+        )
         if query_vec is None:
             from observability.degraded import has_degraded_feature, mark_degraded
 

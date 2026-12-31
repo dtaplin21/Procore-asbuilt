@@ -4,7 +4,8 @@ DB-backed tests use ``SessionLocal`` against ``DATABASE_URL`` (``backend/.env``)
 If Postgres is local without TLS but the URL enforces SSL (``sslmode=require``),
 use ``?sslmode=disable`` in the URL for pytest against Docker/dev Postgres, or
 set ``DATABASE_SSL_INSECURE_DEV=true`` for encrypted-but-unverified cloud DB
-(see ``config.sqlalchemy_connect_args``).
+(see ``config.sqlalchemy_connect_args``). Local Postgres without TLS can rely on
+libpq ``sslmode=prefer``.
 """
 
 from __future__ import annotations
@@ -57,8 +58,8 @@ def db_session() -> Iterator[Session]:
 
 
 @pytest.fixture
-def db(db_session: Session) -> Session:
-    """Alias used by tests that request a SQLAlchemy session named ``db``."""
+def db(db_session):
+    """Alias for tests written against the older `db` fixture name."""
     return db_session
 
 

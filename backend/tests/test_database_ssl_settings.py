@@ -21,14 +21,13 @@ def test_sqlalchemy_connect_args_empty_when_insecure_off():
     assert sqlalchemy_connect_args(s) == {}
 
 
-def test_sqlalchemy_connect_args_disable_ssl_for_localhost_in_development():
+def test_sqlalchemy_connect_args_localhost_does_not_force_sslmode_disable():
     s = Settings(
         database_url="postgresql://u:p@localhost:5432/db",
         app_env="development",
         database_ssl_insecure_dev=False,
-        database_disable_ssl_for_localhost=True,
     )
-    assert sqlalchemy_connect_args(s) == {"sslmode": "disable"}
+    assert sqlalchemy_connect_args(s) == {}
 
 
 def test_sqlalchemy_connect_args_insecure_dev_returns_libpq_tls_override():
