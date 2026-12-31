@@ -77,6 +77,7 @@ def _seed_collision(db: Session) -> tuple[int, int, int]:
     db.flush()
 
     new_run = InspectionRun(
+        id=target_id + 300000,
         project_id=project.id,
         master_drawing_id=drawing.id,
         evidence_id=new_evidence.id,

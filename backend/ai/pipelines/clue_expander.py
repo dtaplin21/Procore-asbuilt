@@ -34,6 +34,7 @@ def expand_clue_value(
 
     for key, terms in EXPANSIONS.items():
         if key in normalized:
+            expanded.append(key)
             expanded.extend(terms)
 
     if session is not None:

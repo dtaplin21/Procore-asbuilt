@@ -100,7 +100,10 @@ def fake_backends(request: pytest.FixtureRequest) -> Iterator[None]:
     }:
         yield
         return
+    from config import settings
+
     with (
+        patch.object(settings, "document_ai_evidence_enabled", False),
         patch(
             "ai.pipelines.document_text_extraction._pdf_has_text_layer",
             side_effect=fake_pdf_has_text_layer,
@@ -394,9 +397,14 @@ def test_extract_document_via_ocr_forces_pdf_ocr(tmp_path: Path) -> None:
     ) -> tuple[list[PositionedWord], float, float]:
         return ([_word("Sewer and Trench Sanitary", page_index=page_index)], 612.0, 792.0)
 
-    with patch(
-        "ai.pipelines.ocr_engine.ocr_pdf_page_in_memory",
-        side_effect=fake_ocr_page,
+    from config import settings
+
+    with (
+        patch.object(settings, "document_ai_evidence_enabled", False),
+        patch(
+            "ai.pipelines.ocr_engine.ocr_pdf_page_in_memory",
+            side_effect=fake_ocr_page,
+        ),
     ):
         extracted = extract_document_via_ocr(pdf_path)
 

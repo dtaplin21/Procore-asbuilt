@@ -40,8 +40,10 @@ def test_create_project_starts_empty(client: TestClient, db_session) -> None:
         assert kpis["drawings_count"] == 0
         assert kpis["evidence_count"] == 0
         assert kpis["inspections_count"] == 0
-        listed = client.get("/api/projects")
-        assert any(item["id"] == project_id for item in listed.json()["items"])
+        fetched = client.get(f"/api/projects/{project_id}")
+        assert fetched.status_code == 200
+        assert fetched.json()["id"] == project_id
+        assert fetched.json()["name"] == "Site A"
     finally:
         db_session.query(Project).filter(Project.id == project_id).delete()
         db_session.commit()

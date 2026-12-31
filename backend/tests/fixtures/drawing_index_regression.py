@@ -8,10 +8,11 @@ from pathlib import Path
 from ai.pipelines.document_text_extraction import BoundingBox, PositionedWord
 from ai.pipelines.legend_line_row_builder import cluster_legend_line_rows
 from models.drawing_text_element import DrawingTextElement
-from services.legend_index_helpers import resolved_legend_rect
 
 _FIXTURES = Path(__file__).resolve().parent
 LEGEND_TOKENS_FIXTURE = _FIXTURES / "master_1722_legend_tokens.json"
+# Frozen Master.pdf title-block legend ROI used by the 1722 golden fixture.
+MASTER_1722_LEGEND_RECT = (0.70, 0.02, 0.98, 0.135)
 
 _PAGE_W = 1000.0
 _PAGE_H = 1000.0
@@ -96,5 +97,5 @@ def build_legend_rows(token_rows: list[dict] | None = None) -> list[str]:
     """Cluster legend ROI tokens from the frozen fixture into manifest row text."""
     rows_data = token_rows if token_rows is not None else load_master_1722_legend_token_fixture()
     elements = legend_elements_from_fixture(rows_data)
-    clustered = cluster_legend_line_rows(elements, legend_rect=resolved_legend_rect())
+    clustered = cluster_legend_line_rows(elements, legend_rect=MASTER_1722_LEGEND_RECT)
     return [row.text for row in clustered]
