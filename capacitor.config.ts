@@ -33,6 +33,14 @@ const config: CapacitorConfig = {
         androidScheme: "https",
         iosScheme: "https",
       },
+  plugins: {
+    CapacitorCookies: {
+      enabled: true,
+    },
+    CapacitorHttp: {
+      enabled: true,
+    },
+  },
 };
 
 export default config;

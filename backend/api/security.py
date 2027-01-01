@@ -173,10 +173,12 @@ def _cookie_suffix(*, secure: bool) -> list[str]:
     return ["SameSite=Lax"]
 
 
-def session_cookie_header(payload: dict[str, Any], *, secure: bool) -> str:
-    token = dump_session(payload)
+def session_cookie_header(
+    payload: dict[str, Any], *, secure: bool, token: str | None = None
+) -> str:
+    value = token or dump_session(payload)
     pieces = [
-        f"{COOKIE_NAME}={token}",
+        f"{COOKIE_NAME}={value}",
         "HttpOnly",
         "Path=/",
         f"Max-Age={SESSION_MAX_AGE}",
@@ -206,6 +208,21 @@ def read_cookie(scope: Scope) -> str | None:
                 if name == COOKIE_NAME and rest:
                     return rest
     return None
+
+
+def read_bearer_token(scope: Scope) -> str | None:
+    """Return a session token from ``Authorization: Bearer``, if present."""
+    raw = _header_map(scope).get("authorization") or ""
+    scheme, _, remainder = raw.partition(" ")
+    if scheme.lower() != "bearer":
+        return None
+    token = remainder.strip()
+    return token or None
+
+
+def read_session_token(scope: Scope) -> str | None:
+    """Cookie first, then Bearer. iPad WebViews often drop the cross-site cookie."""
+    return read_cookie(scope) or read_bearer_token(scope)
 
 
 def _header_map(scope: Scope) -> dict[str, str]:
@@ -482,7 +499,7 @@ class SessionAuthMiddleware:
 
     async def _attach_existing_session(self, scope: Scope) -> str | None:
         """Remember a cookie when the gate is open. A missing cookie stays anonymous."""
-        token = read_cookie(scope)
+        token = read_session_token(scope)
         if not token:
             return None
         payload = load_session(token)
@@ -537,7 +554,7 @@ class SessionAuthMiddleware:
         db = SessionLocal()
         set_cookie: str | None = None
         try:
-            token = read_cookie(scope)
+            token = read_session_token(scope)
             payload = load_session(token) if token else None
             user = _user_for_session(db, payload) if payload else None
             if user is None and path not in OPTIONAL_AUTH_PATHS:

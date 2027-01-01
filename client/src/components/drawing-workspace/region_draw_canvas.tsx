@@ -7,6 +7,8 @@
 
 import { useState } from "react";
 
+import { useAuthenticatedSrc } from "@/hooks/use_authenticated_src";
+
 import {
   polygonFromPoints,
   rectFromDragPoints,
@@ -40,6 +42,7 @@ export function RegionDrawCanvas({
   onGeometryComplete,
   onCancel,
 }: RegionDrawCanvasProps) {
+  const authenticatedImageUrl = useAuthenticatedSrc(imageUrl);
   const [dragStart, setDragStart] = useState<PointerPoint | null>(null);
   const [dragCurrent, setDragCurrent] = useState<PointerPoint | null>(null);
   const [polygonPoints, setPolygonPoints] = useState<PointerPoint[]>([]);
@@ -116,7 +119,7 @@ export function RegionDrawCanvas({
         style={{ position: "relative", cursor: "crosshair" }}
       >
         <img
-          src={imageUrl}
+          src={authenticatedImageUrl}
           alt="Master drawing"
           style={{ display: "block", maxWidth: "100%" }}
           draggable={false}

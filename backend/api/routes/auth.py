@@ -11,6 +11,7 @@ from starlette.requests import Request as StarletteRequest
 from api.dependencies import get_db
 from api.security import (
     clear_session_cookie_header,
+    dump_session,
     scope_is_https,
     session_cookie_header,
 )
@@ -44,10 +45,13 @@ def _client_ip(request: Request) -> str:
 
 
 def _session_response(body: dict, request: Request, payload: dict) -> JSONResponse:
-    response = JSONResponse(body)
+    token = dump_session(payload)
+    response = JSONResponse({**body, "session_token": token})
     response.headers.append(
         "set-cookie",
-        session_cookie_header(payload, secure=scope_is_https(request.scope)),
+        session_cookie_header(
+            payload, secure=scope_is_https(request.scope), token=token
+        ),
     )
     return response
 

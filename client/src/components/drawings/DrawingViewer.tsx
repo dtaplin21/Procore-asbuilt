@@ -45,6 +45,7 @@ import type { MarkupTool, Pt } from "@/types/drawing_markup";
 import type { DrawingWorkspaceDrawing } from "@/types/drawing_workspace";
 
 import { apiUrl } from "@/lib/api/base_url";
+import { useAuthenticatedSrc } from "@/hooks/use_authenticated_src";
 
 const INSPECTION_TYPES = VOCABULARY[VocabCategory.InspectionType];
 const INSPECTION_STATUSES = VOCABULARY[VocabCategory.InspectionStatus];
@@ -573,7 +574,8 @@ export default function DrawingViewer({
     [onRegionHoverChange],
   );
 
-  const masterSrcRaw = drawing?.fileUrl ?? null;
+  const masterSrcRaw = drawing?.fileUrl ? apiUrl(drawing.fileUrl) : null;
+  const masterSrc = useAuthenticatedSrc(masterSrcRaw);
 
   useEffect(() => {
     setImageLoaded(false);
@@ -839,10 +841,10 @@ export default function DrawingViewer({
               <div className="flex min-h-[400px] min-w-[600px] items-center justify-center rounded-md border border-red-200 bg-red-50 p-6 text-sm text-red-800">
                 {imageError}
               </div>
-            ) : legacyPdfEmbed ? (
+            ) : !masterSrc ? null : legacyPdfEmbed ? (
               <iframe
                 title={drawing.name}
-                src={apiUrl(drawing.fileUrl)}
+                src={masterSrc}
                 className="relative z-0 block min-h-[min(75vh,36rem)] h-[min(85vh,56.25rem)] w-full max-w-[1200px] rounded-lg border border-border bg-card"
                 data-testid="drawing-viewer-pdf"
               />
@@ -851,7 +853,7 @@ export default function DrawingViewer({
                 <div className="relative inline-block" data-testid="drawing-viewer-page">
                   <img
                     ref={masterImgRef}
-                    src={drawing.fileUrl ? apiUrl(drawing.fileUrl) : ""}
+                    src={masterSrc}
                     alt={drawing.name}
                     style={
                       !fullScreen && fittedSize

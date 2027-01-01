@@ -3,9 +3,12 @@
  * JSON requests set default Content-Type; multipart uploads must not (see `uploadProjectDrawing` in drawings.ts).
  */
 
+import { Capacitor } from "@capacitor/core";
+
 import { apiUrl } from "@/lib/api/base_url";
 import { notifyAiDegraded } from "@/lib/auth_errors";
 import { ApiError } from "@/lib/errors";
+import { readSessionToken } from "@/lib/session_token";
 
 type DegradedWarning = {
   code?: string;
@@ -53,10 +56,25 @@ export async function apiFetch(
   init?: RequestInit,
   fetchImpl: typeof fetch = fetch,
 ): Promise<Response> {
+  const headers = new Headers(init?.headers);
+  const token = readSessionToken();
+  if (token && !headers.has("Authorization")) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
+  // Native CapacitorHttp requests omit Origin; the API CSRF gate requires it.
+  if (
+    Capacitor.isNativePlatform() &&
+    !headers.has("Origin") &&
+    typeof window !== "undefined" &&
+    window.location?.origin
+  ) {
+    headers.set("Origin", window.location.origin);
+  }
   try {
     return await fetchImpl(resolveFetchUrl(url), {
       credentials: "include",
       ...init,
+      headers,
     });
   } catch (cause) {
     if (typeof navigator !== "undefined" && navigator.onLine === false) {

@@ -60,6 +60,7 @@ def test_signup_persists_account_company_and_cookie(db_session: Session) -> None
     assert body["authenticated"] is True
     assert body["user"]["email"] == email
     assert body["companies"][0]["role"] == "admin"
+    assert body["session_token"]
     assert "qc_session" in response.cookies
 
     user = find_user_by_email(db_session, email)
@@ -133,6 +134,38 @@ def test_closed_gate_session_probe_and_signout() -> None:
         assert out.status_code == 200
         after = signed.get("/api/projects")
         assert after.status_code == 401
+    finally:
+        settings.auth_required = previous_auth
+        settings.app_env = previous_env
+
+
+def test_bearer_session_token_works_without_cookie() -> None:
+    previous_auth = settings.auth_required
+    previous_env = settings.app_env
+    settings.auth_required = True
+    settings.app_env = "production"
+    try:
+        email = _email()
+        signed = _client()
+        created = _signup(signed, email)
+        assert created.status_code == 200
+        token = created.json()["session_token"]
+        assert token
+
+        bearer = _client()
+        probe = bearer.get(
+            "/api/auth/session",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert probe.status_code == 200
+        assert probe.json()["authenticated"] is True
+        assert probe.json()["user"]["email"] == email
+
+        listed = bearer.get(
+            "/api/projects",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert listed.status_code == 200
     finally:
         settings.auth_required = previous_auth
         settings.app_env = previous_env
