@@ -266,6 +266,8 @@ describe("TouchHighlightLayer", () => {
       savedPath.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
     expect(onSelectSaved).toHaveBeenCalledWith("42");
+    expect(savedPath).toHaveAttribute("data-inspection-highlight", "true");
+    expect(savedPath).toHaveStyle({ outline: "none" });
 
     onSelectSaved.mockClear();
     view.rerender(

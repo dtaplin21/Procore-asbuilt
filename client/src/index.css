@@ -171,6 +171,13 @@ body {
   body {
     @apply font-sans antialiased bg-background text-foreground;
   }
+
+  /* Saved inspection highlights are SVG buttons in a 0–1 viewBox. A UA focus
+     outline is measured in those units and floods the sheet after a click. */
+  [data-inspection-highlight="true"]:focus,
+  [data-inspection-highlight="true"]:focus-visible {
+    outline: none;
+  }
 }
 
 @layer utilities {

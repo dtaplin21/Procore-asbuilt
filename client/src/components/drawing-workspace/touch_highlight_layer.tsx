@@ -49,28 +49,43 @@ function HighlighterPath({
   onSelect?: () => void;
 }) {
   const tapStart = useRef<{ x: number; y: number } | null>(null);
+  const [keyboardFocused, setKeyboardFocused] = useState(false);
   if (stroke.points.length < 2) return null;
   const baseWidth = stroke.strokeWidth ?? defaultStrokeWidth;
+  const emphasized = selected || keyboardFocused;
   return (
     <polyline
       data-testid={testId}
+      data-inspection-highlight={selectable ? "true" : undefined}
       data-selected={selected ? "true" : "false"}
+      data-keyboard-focused={keyboardFocused ? "true" : "false"}
       points={strokePoints(stroke.points)}
       stroke={stroke.color}
-      strokeWidth={selected ? baseWidth + 4 : baseWidth}
+      strokeWidth={emphasized ? baseWidth + 4 : baseWidth}
       strokeLinecap="round"
       strokeLinejoin="round"
       fill="none"
-      opacity={selected ? 0.8 : 0.55}
+      opacity={emphasized ? 0.8 : 0.55}
       vectorEffect="non-scaling-stroke"
       style={
         selectable
-          ? { pointerEvents: "stroke", cursor: "pointer" }
+          ? // SVG focus outlines are measured in viewBox units. This sheet uses
+            // viewBox 0 0 1 1, so Chrome's default 3px ring scales across the
+            // whole drawing and paints it blue after a click.
+            { pointerEvents: "stroke", cursor: "pointer", outline: "none" }
           : { pointerEvents: "none" }
       }
       role={selectable ? "button" : undefined}
       tabIndex={selectable ? 0 : undefined}
       aria-label={selectable ? `View inspection highlight ${stroke.id}` : undefined}
+      onFocus={
+        selectable
+          ? (event) => {
+              setKeyboardFocused(event.currentTarget.matches(":focus-visible"));
+            }
+          : undefined
+      }
+      onBlur={selectable ? () => setKeyboardFocused(false) : undefined}
       onPointerDown={
         selectable
           ? (event) => {
