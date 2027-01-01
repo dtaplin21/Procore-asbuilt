@@ -1,7 +1,7 @@
 """End-to-end test of POST /api/projects/{project_id}/inspections/runs/{run_id}/evidence.
 
-Inspection run upload is storage-only (PR-A): saves the file, enqueues location
-match, and does not create provisional overlays via map_document_to_overlays.
+Inspection run upload stores the file and does not enqueue AI analysis or create
+provisional overlays.
 """
 
 from __future__ import annotations
@@ -13,41 +13,10 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from ai.pipelines import document_text_extraction as dte
-from ai.pipelines.document_text_extraction import (
-    BoundingBox,
-    ExtractedDocument,
-    PositionedWord,
-    SourceFormat,
-)
 from models.drawing_overlay import DrawingOverlay
 from models.models import Drawing, JobQueue
 from services.inspection_matching_jobs import JOB_TYPE_INSPECTION_MATCH
 from services.storage import StorageService
-
-
-def _word(text: str, x: float, y: float = 100) -> PositionedWord:
-    return PositionedWord(
-        text=text,
-        bbox=BoundingBox(
-            x=x,
-            y=y,
-            width=10 * len(text),
-            height=14,
-            page_width=1000,
-            page_height=1000,
-        ),
-        page_index=0,
-    )
-
-
-def _layout(words: list[str]) -> list[PositionedWord]:
-    out: list[PositionedWord] = []
-    x = 0.0
-    for word in words:
-        out.append(_word(word, x))
-        x += 10 * len(word) + 5
-    return out
 
 
 def _rect_geometry(
@@ -57,16 +26,6 @@ def _rect_geometry(
     height: float = 0.09,
 ) -> dict[str, float | str]:
     return {"type": "rect", "x": x, "y": y, "width": width, "height": height}
-
-
-def _patch_pdf_text(monkeypatch: pytest.MonkeyPatch, words: list[str]) -> None:
-    fake_doc = ExtractedDocument(
-        source_format=SourceFormat.NATIVE_PDF,
-        page_count=1,
-        words=_layout(words),
-    )
-    monkeypatch.setattr(dte, "_pdf_has_text_layer", lambda p: True)
-    monkeypatch.setattr(dte, "_pdf_text_layer", lambda p: fake_doc)
 
 
 def _insert_region(
@@ -107,8 +66,8 @@ def evidence_upload_setup(
     db_session: Session,
     project,
     master_drawing: Drawing,
-    monkeypatch: pytest.MonkeyPatch,
     tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
 ):
     from services import evidence_file_storage
 
@@ -129,11 +88,10 @@ def _upload_url(project_id: int, run_id: int) -> str:
 
 
 class TestEvidenceUploadHappyPath:
-    def test_upload_persists_evidence_and_enqueues_match_without_provisional_overlay(
+    def test_upload_persists_evidence_without_ai_analysis(
         self,
         client: TestClient,
         evidence_upload_setup,
-        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         project, master_drawing, run, storage, db_session = evidence_upload_setup
         master_id = cast(int, master_drawing.id)
@@ -144,20 +102,6 @@ class TestEvidenceUploadHappyPath:
             "region_a",
             inspection_type_tags=["Underground Fire Water Rough In"],
             location_tags=["Utility MR"],
-        )
-
-        _patch_pdf_text(
-            monkeypatch,
-            [
-                "Underground",
-                "Fire",
-                "Water",
-                "Rough",
-                "In",
-                "at",
-                "Utility",
-                "MR",
-            ],
         )
 
         response = client.post(
@@ -174,21 +118,19 @@ class TestEvidenceUploadHappyPath:
         assert body["overlay_ids"] == []
 
         db_session.refresh(run)
-        assert run.status == "processing"
+        assert run.status == "complete"
         assert run.evidence_id == body["evidence_id"]
 
         job = (
             db_session.query(JobQueue)
-            .filter(JobQueue.job_type == JOB_TYPE_INSPECTION_MATCH)
+            .filter(
+                JobQueue.job_type == JOB_TYPE_INSPECTION_MATCH,
+                JobQueue.project_id == cast(int, project.id),
+            )
             .order_by(JobQueue.id.desc())
             .first()
         )
-        assert job is not None
-        input_data = cast(dict, job.input_data)
-        assert input_data["inspection_id"] == str(body["evidence_id"])
-        assert input_data["drawing_id"] == str(master_id)
-        assert input_data["inspection_run_id"] == cast(int, run.id)
-        assert input_data["index_only"] is True
+        assert job is None
 
         overlay_count = (
             db_session.query(DrawingOverlay)
@@ -201,7 +143,6 @@ class TestEvidenceUploadHappyPath:
         self,
         client: TestClient,
         evidence_upload_setup,
-        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         project, master_drawing, run, storage, _db_session = evidence_upload_setup
         master_id = cast(int, master_drawing.id)
@@ -215,8 +156,6 @@ class TestEvidenceUploadHappyPath:
         )
         storage.create_drawing_region(master_id, label="untagged_one", geometry=_rect_geometry())
         storage.create_drawing_region(master_id, label="untagged_two", geometry=_rect_geometry())
-
-        _patch_pdf_text(monkeypatch, ["Final", "inspection", "Roof", "Passed"])
 
         response = client.post(
             _upload_url(cast(int, project.id), cast(int, run.id)),

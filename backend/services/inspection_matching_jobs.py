@@ -202,19 +202,11 @@ def maybe_enqueue_inspection_match_job(
     user_id: Optional[int] = None,
     inspection_run_id: Optional[int] = None,
 ) -> JobQueue | None:
-    """Enqueue inspection file indexing. Placement on the master drawing is retired."""
+    """Inspection documents are stored only. AI indexing and matching are retired."""
+    del db, page, user_id, inspection_run_id
     if project_id is None or not inspection_id or master_drawing_id is None:
         return None
-    return enqueue_inspection_match_job(
-        db,
-        project_id=int(project_id),
-        inspection_id=str(inspection_id),
-        drawing_id=master_drawing_id,
-        page=page,
-        user_id=user_id,
-        inspection_run_id=inspection_run_id,
-        index_only=True,
-    )
+    return None
 
 
 
@@ -263,7 +255,7 @@ def maybe_enqueue_inspection_match_after_extraction(
     user_id: Optional[int] = None,
     inspection_run_id: Optional[int] = None,
 ) -> JobQueue | None:
-    """Enqueue inspection file indexing after a successful evidence upload."""
+    """Inspection documents are stored only. AI indexing is not enqueued after upload."""
     del evidence_id
     return maybe_enqueue_inspection_match_job(
         db,
@@ -635,14 +627,20 @@ def _run_inspection_match_job_body(
 
 
 async def process_inspection_match_job(payload: dict[str, Any]) -> MatchStatus:
-    """Run inspection match job in a worker thread (sync SQLAlchemy session)."""
+    """Drain leftover inspection jobs without running AI analysis."""
 
     def _run() -> MatchStatus:
         from database import SessionLocal
 
         db = SessionLocal()
         try:
-            return run_inspection_match_job(payload, db)
+            run_id = _parse_optional_int(payload.get("inspection_run_id"))
+            _finalize_inspection_run_after_match(
+                db,
+                inspection_run_id=run_id,
+                match_status="no_match",
+            )
+            return "no_match"
         finally:
             db.close()
 

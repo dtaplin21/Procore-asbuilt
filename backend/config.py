@@ -26,7 +26,6 @@ Application environment::
 
     APP_ENV                     # development | production (production on Render)
     DATABASE_SSL_INSECURE_DEV   # optional; local dev only — skip Postgres TLS cert verification (cloud DB)
-    DATABASE_DISABLE_SSL_FOR_LOCALHOST  # default true in dev — sslmode=disable for localhost DB (non-TLS Postgres)
     OPENAI_API_KEY              # API host only — required for inspection/GPT features (beta)
     OPENAI_CHAT_MODEL           # optional — defaults to gpt-6.3-astra
     OPENAI_VISION_MODEL         # optional — defaults to gpt-6.3-astra
@@ -131,13 +130,6 @@ class Settings(BaseSettings):
     #: DEV ONLY: skip Postgres server certificate verification (fixes some macOS/Python↔cloud DB TLS issues).
     #: Forced off when ``app_env`` is ``production``. Never enable on deployed API.
     database_ssl_insecure_dev: bool = Field(default=False, description="DATABASE_SSL_INSECURE_DEV")
-    #: When ``APP_ENV`` is not ``production`` and ``DATABASE_URL`` host is localhost (or unix socket),
-    #: pass ``sslmode=disable`` so non-TLS local Postgres works. Set false if you use an SSH tunnel
-    #: to a remote DB and the URL points at ``127.0.0.1``. Env: ``DATABASE_DISABLE_SSL_FOR_LOCALHOST``.
-    database_disable_ssl_for_localhost: bool = Field(
-        default=True,
-        description="DATABASE_DISABLE_SSL_FOR_LOCALHOST",
-    )
     #: Follow hyperlinks embedded in uploaded evidence PDFs. Env: ``PDF_LINK_FOLLOW_ENABLED``.
     pdf_link_follow_enabled: bool = Field(default=True, description="PDF_LINK_FOLLOW_ENABLED")
     #: Max external HTTP fetches per PDF upload. Env: ``PDF_LINK_FOLLOW_MAX_EXTERNAL``.
@@ -530,51 +522,31 @@ def assert_production_ready(cfg: Optional[Settings] = None) -> None:
         )
 
 
-def _database_host_is_local_loopback(database_url: str) -> bool:
-    """True when ``DATABASE_URL`` targets this machine (non-TLS Docker/Homebrew Postgres)."""
-    u = database_url.strip()
-    if u.startswith("postgresql+psycopg://"):
-        u = "postgresql://" + u[len("postgresql+psycopg://") :]
-    elif u.startswith("postgres://"):
-        u = "postgresql://" + u[len("postgres://") :]
-    try:
-        parsed = urlparse(u)
-    except Exception:
-        return False
-    host = (parsed.hostname or "").strip().lower()
-    if not host:
-        return True
-    return host in ("localhost", "127.0.0.1", "::1")
-
-
 def sqlalchemy_connect_args(s: Optional[Settings] = None) -> dict[str, Any]:
     """
     Extra arguments for SQLAlchemy/psycopg ``create_engine(connect_args=...)``.
 
-    In **development**, when the DB host is localhost (or unix-socket style URL) and
-    ``DATABASE_DISABLE_SSL_FOR_LOCALHOST`` is true (default), ``sslmode=disable`` is set so
-    typical local Postgres without TLS does not fail with "SSL was required".
+    When ``DATABASE_SSL_INSECURE_DEV=true`` and ``APP_ENV`` is not ``production``, TLS is
+    still used but server certificate verification is skipped — for local dev against
+    **cloud** Postgres when verification fails.
 
-    When ``DATABASE_SSL_INSECURE_DEV=true`` and ``APP_ENV`` is not ``production`` (and the
-    localhost shortcut above did not apply), TLS is still used but server certificate
-    verification is skipped — for local dev against **cloud** Postgres when verification fails.
+    Local Postgres without TLS does not need ``sslmode=disable`` here: libpq defaults to
+    ``prefer`` and falls back to a plain connection. Put ``?sslmode=disable`` on
+    ``DATABASE_URL`` only when a specific environment requires SSL off.
 
     Psycopg turns connection kwargs into a libpq conninfo string. ``ssl_context`` is not a libpq
     keyword and does not disable verification in this stack; use libpq's ``sslrootcert`` instead.
     """
     cfg = s or settings
-    if cfg.app_env != "production" and cfg.database_disable_ssl_for_localhost:
-        if _database_host_is_local_loopback(cfg.database_url):
-            return {"sslmode": "disable"}
-    if cfg.app_env == "production" or not cfg.database_ssl_insecure_dev:
-        return {}
-    return {
-        # Override URL modes like verify-full / verify-ca from managed providers.
-        "sslmode": "require",
-        # Stops libpq from loading a root CA (including ~/.postgresql/root.crt), so `require`
-        # stays "encrypt only" per Table 32.1 in the libpq SSL docs. Requires modern libpq (e.g. PG16+).
-        "sslrootcert": "disable",
-    }
+    if cfg.app_env != "production" and cfg.database_ssl_insecure_dev:
+        return {
+            # Override URL modes like verify-full / verify-ca from managed providers.
+            "sslmode": "require",
+            # Stops libpq from loading a root CA (including ~/.postgresql/root.crt), so `require`
+            # stays "encrypt only" per Table 32.1 in the libpq SSL docs. Requires modern libpq (e.g. PG16+).
+            "sslrootcert": "disable",
+        }
+    return {}
 
 
 _DEV_CORS_ORIGINS = [

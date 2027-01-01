@@ -19,6 +19,7 @@ import models.drawing_text_element  # noqa: F401
 import models.drawing_viewport  # noqa: F401
 import models.drawing_symbol  # noqa: F401
 import models.drawing_markup  # noqa: F401
+import models.drawing_inspection_layer  # noqa: F401
 import models.offline_sync  # noqa: F401
 import models.procore_inspection_link  # noqa: F401
 import models.rag_document  # noqa: F401

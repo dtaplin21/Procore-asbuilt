@@ -19,6 +19,7 @@ import httpx
 from sqlalchemy.orm import Session
 
 from ai.rag.procore_asbuilt_rag import (
+    EmbedFn,
     extract_procore_as_built_required,
     retrieve_rag_context,
 )
@@ -216,6 +217,7 @@ async def run_discrepancy_agent_for_company(
     *,
     company_id: int,
     notes_conflict_checker: Optional[NotesConflictCheckerFn] = None,
+    embed_fn: Optional[EmbedFn] = None,
 ) -> dict[str, int]:
     """Audit all Procore inspections & Asbuilt highlights for a company and record discrepancies."""
     from ai.agents.procore_inspection_agent import (
@@ -334,6 +336,7 @@ async def run_discrepancy_agent_for_company(
                 inspection_number=link.app_inspection_number,
                 source_systems=("procore",),
                 top_k=4,
+                embed_fn=embed_fn,
             )
             snippets = [h.doc.content for h in rag_hits]
             conflict = await checker(parsed["notes"], app_status or "unknown", snippets)

@@ -43,7 +43,12 @@ import type {
   DrawingOverlay,
   ObjectStatus,
 } from "@shared/schema";
-import { useDrawingOverlays, useInspectionRun, useInspectionRuns } from "@/hooks/use-inspection-runs";
+import { useDrawingOverlays, useInspectionRun } from "@/hooks/use-inspection-runs";
+import {
+  DRAWING_INSPECTION_TYPES,
+  canonicalizeDrawingInspectionType,
+  drawingInspectionTypeSlug,
+} from "@shared/drawing_inspection_types";
 import { useRegionInspectionSummary } from "@/hooks/use-region-inspection-summary";
 import { useCanonicalMasterDrawing } from "@/hooks/use_canonical_master_drawing";
 import { useObjectsQueryParams } from "@/hooks/use_objects_query_params";
@@ -106,11 +111,13 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
     runId: runIdFromUrlRaw,
     overlayId: overlayIdFromUrlRaw,
     regionId: regionIdFromUrlRaw,
+    inspectionType: inspectionTypeFromUrlRaw,
     setProject,
     setDrawing,
     setRun,
     setOverlay,
     setRegion,
+    setInspectionType,
   } = useObjectsQueryParams();
 
   const drawingIdFromUrl = parseNumericParam(drawingIdFromUrlRaw);
@@ -182,14 +189,12 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
   const selectedInspectionRunId = useMemo(() => {
     return parseNumericParam(runIdFromUrlRaw);
   }, [runIdFromUrlRaw]);
-
-  const inspectionRunsQuery = useInspectionRuns(
-    selectedProjectId,
-    selectedMasterDrawingId != null
-      ? { masterDrawingId: selectedMasterDrawingId, limit: 100 }
-      : undefined,
-    undefined,
+  const selectedInspectionType = useMemo(
+    () => canonicalizeDrawingInspectionType(inspectionTypeFromUrlRaw),
+    [inspectionTypeFromUrlRaw],
   );
+  const selectedInspectionTypeSlug = drawingInspectionTypeSlug(selectedInspectionType);
+
   const selectedRunQuery = useInspectionRun(selectedProjectId, selectedInspectionRunId);
   const selectedRun = selectedRunQuery.data ?? null;
   const runBelongsToOpenDrawing =
@@ -215,11 +220,12 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
     inspectionRunId: runBelongsToOpenDrawing ? selectedInspectionRunId : null,
   });
 
-  const handleSelectInspectionRun = useCallback(
-    (runId: number | null) => {
-      setRun(runId != null ? String(runId) : null);
+  const handleSelectInspectionType = useCallback(
+    (value: string) => {
+      const slug = drawingInspectionTypeSlug(value);
+      setInspectionType(slug);
     },
-    [setRun],
+    [setInspectionType],
   );
 
   const handleOverlayClick = useCallback(
@@ -335,6 +341,7 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
       runId: runIdFromUrlRaw,
       overlayId: overlayIdFromUrlRaw,
       regionId: regionIdFromUrlRaw,
+      inspectionType: selectedInspectionTypeSlug ?? undefined,
     });
     if (overlayIdFromUrlRaw) {
       setWorkspaceReturnPath(path);
@@ -352,6 +359,7 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
     runIdFromUrlRaw,
     overlayIdFromUrlRaw,
     regionIdFromUrlRaw,
+    selectedInspectionTypeSlug,
   ]);
 
   const filteredObjects = objects?.filter((obj) => {
@@ -454,14 +462,8 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
                         <div className="flex min-w-[220px] flex-col gap-1">
                           <p className="text-sm text-muted-foreground">Inspection</p>
                           <Select
-                            value={
-                              selectedInspectionRunId != null
-                                ? String(selectedInspectionRunId)
-                                : undefined
-                            }
-                            onValueChange={(value) => {
-                              handleSelectInspectionRun(Number(value));
-                            }}
+                            value={selectedInspectionTypeSlug ?? undefined}
+                            onValueChange={handleSelectInspectionType}
                           >
                             <SelectTrigger
                               className="w-[240px]"
@@ -470,35 +472,16 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
                               <SelectValue placeholder="Select inspection" />
                             </SelectTrigger>
                             <SelectContent>
-                              {(inspectionRunsQuery.data?.items ?? []).map((run) => (
-                                <SelectItem key={run.id} value={String(run.id)}>
-                                  #{run.id}
-                                  {run.inspection_type ? ` · ${run.inspection_type}` : ""}
-                                  {run.procore_inspection_id
-                                    ? ` · ${run.procore_inspection_id}`
-                                    : ""}
+                              {DRAWING_INSPECTION_TYPES.map((typeName) => (
+                                <SelectItem
+                                  key={typeName}
+                                  value={drawingInspectionTypeSlug(typeName) ?? typeName}
+                                >
+                                  {typeName}
                                 </SelectItem>
                               ))}
-                              {selectedRun != null &&
-                              !(inspectionRunsQuery.data?.items ?? []).some(
-                                (run) => run.id === selectedRun.id,
-                              ) ? (
-                                <SelectItem value={String(selectedRun.id)}>
-                                  #{selectedRun.id}
-                                  {selectedRun.inspection_type
-                                    ? ` · ${selectedRun.inspection_type}`
-                                    : ""}
-                                </SelectItem>
-                              ) : null}
                             </SelectContent>
                           </Select>
-                          {(inspectionRunsQuery.data?.total ?? 0) >
-                          (inspectionRunsQuery.data?.items.length ?? 0) ? (
-                            <p className="text-xs text-muted-foreground">
-                              Showing the newest {inspectionRunsQuery.data?.items.length} of{" "}
-                              {inspectionRunsQuery.data?.total} inspections on this drawing.
-                            </p>
-                          ) : null}
                         </div>
                         <Button
                           type="button"
@@ -644,15 +627,12 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
                 <DrawingComparisonWorkspace
                   projectId={selectedProjectId}
                   masterDrawing={masterWorkspaceQuery.data ?? null}
-                  selectedInspectionRunId={selectedInspectionRunId}
-                  inspectionHighlightEnabled={runBelongsToOpenDrawing}
-                  inspectionLabel={
-                    selectedRun?.procore_inspection_id
-                      ? `Inspection ${selectedRun.procore_inspection_id}`
-                      : selectedInspectionRunId != null
-                        ? `Inspection run #${selectedInspectionRunId}`
-                        : null
+                  selectedInspectionRunId={
+                    runBelongsToOpenDrawing ? selectedInspectionRunId : null
                   }
+                  drawingInspectionType={selectedInspectionType}
+                  inspectionHighlightEnabled={selectedInspectionType != null}
+                  inspectionLabel={selectedInspectionType}
                   overlays={overlays}
                   overlaysLoading={overlaysLoading}
                   focusedOverlayId={overlayIdFromUrlRaw ?? null}
@@ -709,9 +689,9 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
 
               {selectedMasterDrawingId != null ? (
                 <p className="text-sm text-muted-foreground" data-testid="touch-inspection-hint">
-                  {runBelongsToOpenDrawing
+                  {selectedInspectionType
                     ? "Highlight is off until you pick a color. Drag across the sheet, then save. Saved color marks that area as inspected."
-                    : "Select an inspection for this drawing before highlighting."}
+                    : "Select an inspection type before highlighting."}
                 </p>
               ) : null}
             </div>

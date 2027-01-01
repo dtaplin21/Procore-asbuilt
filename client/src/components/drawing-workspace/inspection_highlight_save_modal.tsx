@@ -17,6 +17,7 @@ export interface InspectionHighlightSaveModalProps {
   saving: boolean;
   error: string | null;
   inspectionRunId: number | null;
+  inspectionType?: string | null;
   inspectionLabel?: string | null;
   onOpenChange: (open: boolean) => void;
   onSubmit: (metadata: InspectionHighlightMetadata) => Promise<boolean>;
@@ -28,6 +29,7 @@ export function InspectionHighlightSaveModal({
   saving,
   error,
   inspectionRunId,
+  inspectionType = null,
   inspectionLabel = null,
   onOpenChange,
   onSubmit,
@@ -37,6 +39,7 @@ export function InspectionHighlightSaveModal({
   const [fieldErrors, setFieldErrors] = useState<InspectionHighlightFormErrors>({});
   const identity =
     inspectionLabel?.trim() ||
+    inspectionType?.trim() ||
     (inspectionRunId != null ? `Inspection run #${inspectionRunId}` : "Selected inspection");
 
   useEffect(() => {
@@ -50,8 +53,8 @@ export function InspectionHighlightSaveModal({
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (saving) return;
-    if (inspectionRunId == null) {
-      setFieldErrors({ inspectionNumber: "Select an inspection before saving." });
+    if (!inspectionType?.trim()) {
+      setFieldErrors({ inspectionNumber: "Select an inspection type before saving." });
       return;
     }
 
@@ -66,7 +69,8 @@ export function InspectionHighlightSaveModal({
 
     setFieldErrors({});
     const ok = await onSubmit({
-      inspectionNumber: String(inspectionRunId),
+      inspectionNumber:
+        inspectionRunId != null ? String(inspectionRunId) : (inspectionType ?? "").trim(),
       result: result as InspectionHighlightResult,
       notes: notes.trim(),
     });

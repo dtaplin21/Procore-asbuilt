@@ -24,6 +24,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .base import Base
+from .drawing_inspection_layer import DrawingInspectionLayer  # noqa: F401
 
 
 def _utcnow() -> datetime:
@@ -33,19 +34,35 @@ def _utcnow() -> datetime:
 class DrawingMarkup(Base):
     __tablename__ = "drawing_markups"
     __table_args__ = (
-        # Live highlights require a run. Soft-deleted highlights may lose the run
-        # after that run is deleted so tombstones cannot pin the run forever.
+        # Transitional highlight scope:
+        # - non-highlights have neither a layer nor a run
+        # - live highlights belong to a type layer, or remain unmapped legacy
+        #   rows attached to a run
+        # - soft-deleted highlights may lose both layer and run
         CheckConstraint(
             "("
-            " (is_inspection_highlight IS FALSE AND inspection_run_id IS NULL)"
-            " OR (is_inspection_highlight IS TRUE AND inspection_run_id IS NOT NULL)"
+            " ("
+            "   is_inspection_highlight IS FALSE"
+            "   AND inspection_layer_id IS NULL"
+            "   AND inspection_run_id IS NULL"
+            " )"
             " OR ("
-            "      is_inspection_highlight IS TRUE"
-            "      AND deleted_at IS NOT NULL"
-            "      AND inspection_run_id IS NULL"
-            "    )"
+            "   is_inspection_highlight IS TRUE"
+            "   AND deleted_at IS NULL"
+            "   AND ("
+            "     inspection_layer_id IS NOT NULL"
+            "     OR ("
+            "       inspection_layer_id IS NULL"
+            "       AND inspection_run_id IS NOT NULL"
+            "     )"
+            "   )"
+            " )"
+            " OR ("
+            "   is_inspection_highlight IS TRUE"
+            "   AND deleted_at IS NOT NULL"
+            " )"
             ")",
-            name="ck_drawing_markups_highlight_run",
+            name="ck_drawing_markups_highlight_scope",
         ),
         ForeignKeyConstraint(
             ["inspection_run_id"],
@@ -59,6 +76,12 @@ class DrawingMarkup(Base):
             ondelete="RESTRICT",
             name="fk_drawing_markups_inspection_run_drawing",
         ),
+        ForeignKeyConstraint(
+            ["inspection_layer_id", "drawing_id"],
+            ["drawing_inspection_layers.id", "drawing_inspection_layers.drawing_id"],
+            ondelete="RESTRICT",
+            name="fk_drawing_markups_inspection_layer_drawing",
+        ),
         Index(
             "ix_drawing_markups_drawing_id_inspection_run_id_live",
             "drawing_id",
@@ -69,6 +92,17 @@ class DrawingMarkup(Base):
             "ix_drawing_markups_inspection_run_id",
             "inspection_run_id",
             postgresql_where=text("inspection_run_id IS NOT NULL"),
+        ),
+        Index(
+            "ix_drawing_markups_drawing_id_inspection_layer_id_live",
+            "drawing_id",
+            "inspection_layer_id",
+            postgresql_where=text("deleted_at IS NULL"),
+        ),
+        Index(
+            "ix_drawing_markups_inspection_layer_id",
+            "inspection_layer_id",
+            postgresql_where=text("inspection_layer_id IS NOT NULL"),
         ),
     )
 
@@ -90,6 +124,7 @@ class DrawingMarkup(Base):
     )
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     inspection_run_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    inspection_layer_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     is_inspection_highlight: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=text("false")
     )

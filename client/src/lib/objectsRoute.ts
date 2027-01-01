@@ -25,6 +25,8 @@ export interface ObjectsRouteParams {
    * overlayId — a region can be focused without an overlay being
    * focused, and vice versa. */
   regionId?: string;
+  /** Drawing-page catalog type slug, e.g. mechanical-wet. */
+  inspectionType?: string;
 }
 
 /**
@@ -69,6 +71,7 @@ export function objectsPagePathWithParams(
   if (params.runId) search.set("run", params.runId);
   if (params.overlayId) search.set("overlay", params.overlayId);
   if (params.regionId) search.set("region", params.regionId);
+  if (params.inspectionType) search.set("inspectionType", params.inspectionType);
   return `/objects?${search.toString()}`;
 }
 
@@ -88,6 +91,7 @@ export function parseObjectsRouteParams(
     runId: searchParams.get("run") ?? undefined,
     overlayId: searchParams.get("overlay") ?? undefined,
     regionId: searchParams.get("region") ?? undefined,
+    inspectionType: searchParams.get("inspectionType") ?? undefined,
   };
 }
 
@@ -121,6 +125,7 @@ export function workspacePathToObjectsUrl(
   const runId = params.get("run");
   const overlayId = params.get("overlay") ?? params.get("findingId");
   const regionId = params.get("region");
+  const inspectionType = params.get("inspectionType");
 
   return objectsPagePathWithParams({
     projectId,
@@ -128,5 +133,6 @@ export function workspacePathToObjectsUrl(
     runId: runId ?? undefined,
     overlayId: overlayId ?? undefined,
     regionId: regionId ?? undefined,
+    inspectionType: inspectionType ?? undefined,
   });
 }

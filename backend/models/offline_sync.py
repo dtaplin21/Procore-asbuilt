@@ -190,6 +190,9 @@ class InspectionMarkupEvent(Base):
     # Optional inspection-run scope for highlight events. Nullable so historical
     # append-only rows remain valid; backfill may populate it when unambiguous.
     inspection_run_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Optional drawing-page type-layer scope. Nullable so historical append-only
+    # rows remain valid; backfill copies it from a mapped markup when possible.
+    inspection_layer_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # Snapshot token captured at download (e.g. indexed_at ISO or content hash).
     drawing_revision_token: Mapped[str] = mapped_column(String(128), nullable=False)
     page: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")

@@ -431,7 +431,7 @@ def test_generic_utility_clue_demoted_when_specific_clue_exists(mock_load) -> No
     ]
 
     results = find_candidate_tiles_from_clues(
-        session=_mock_session(),
+        session=cast(Session, None),
         drawing_id="10",
         page=1,
         clues=clues,

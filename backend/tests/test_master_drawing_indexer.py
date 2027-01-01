@@ -158,6 +158,7 @@ def test_extract_drawing_document_for_inspection_uses_master_path_when_aligned(
     from config import settings
 
     monkeypatch.setattr(settings, "inspection_index_align_with_master", True)
+    monkeypatch.setattr(settings, "document_ai_enabled", False)
     pdf_path = tmp_path / "inspection.pdf"
     pdf_path.write_bytes(b"%PDF")
     native = ExtractedDocument(
@@ -165,7 +166,6 @@ def test_extract_drawing_document_for_inspection_uses_master_path_when_aligned(
         page_count=1,
         words=[_word("STA 10+00")],
     )
-
     with patch(
         "ai.pipelines.master_drawing_indexer.extract_document",
         return_value=native,
@@ -173,6 +173,11 @@ def test_extract_drawing_document_for_inspection_uses_master_path_when_aligned(
         with patch(
             "ai.pipelines.master_drawing_indexer.extract_document_via_ocr",
         ) as ocr_mock:
+            ocr_mock.return_value = ExtractedDocument(
+                source_format=SourceFormat.SCANNED_PDF,
+                page_count=1,
+                words=[],
+            )
             from ai.pipelines.master_drawing_indexer import (
                 extract_drawing_document_for_inspection,
             )

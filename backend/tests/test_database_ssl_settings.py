@@ -14,6 +14,15 @@ def test_insecure_ssl_disabled_when_production_even_if_requested():
 
 def test_sqlalchemy_connect_args_empty_when_insecure_off():
     s = Settings(
+        database_url="postgresql://u:p@db.example.com:5432/db",
+        app_env="development",
+        database_ssl_insecure_dev=False,
+    )
+    assert sqlalchemy_connect_args(s) == {}
+
+
+def test_sqlalchemy_connect_args_localhost_does_not_force_sslmode_disable():
+    s = Settings(
         database_url="postgresql://u:p@localhost:5432/db",
         app_env="development",
         database_ssl_insecure_dev=False,
@@ -23,7 +32,7 @@ def test_sqlalchemy_connect_args_empty_when_insecure_off():
 
 def test_sqlalchemy_connect_args_insecure_dev_returns_libpq_tls_override():
     s = Settings(
-        database_url="postgresql://u:p@localhost:5432/db",
+        database_url="postgresql://u:p@db.example.com:5432/db",
         app_env="development",
         database_ssl_insecure_dev=True,
     )
