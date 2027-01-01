@@ -77,6 +77,7 @@ def _seed_collision(db: Session) -> tuple[int, int, int]:
     db.flush()
 
     new_run = InspectionRun(
+        id=target_id + 300000,
         project_id=project.id,
         master_drawing_id=drawing.id,
         evidence_id=new_evidence.id,
@@ -88,12 +89,48 @@ def _seed_collision(db: Session) -> tuple[int, int, int]:
     return cast(int, old_run.id), cast(int, new_evidence.id), cast(int, new_run.id)
 
 
-def test_resolve_prefers_evidence_owner_over_colliding_run_id(db: Session) -> None:
+def test_resolve_exact_run_id_wins_over_colliding_evidence_id(db: Session) -> None:
     old_run_id, evidence_id, new_run_id = _seed_collision(db)
     assert old_run_id == evidence_id
 
-    resolved = resolve_inspection_run_id(db, str(evidence_id))
-    assert resolved == new_run_id
+    resolved = resolve_inspection_run_id(db, str(old_run_id))
+    assert resolved == old_run_id
+
+    owner = resolve_inspection_run_id(db, str(new_run_id))
+    assert owner == new_run_id
+
+
+def test_resolve_evidence_id_when_no_run_pk_matches(db: Session) -> None:
+    _, evidence_id, new_run_id = _seed_collision(db)
+    evidence = db.get(EvidenceRecord, evidence_id)
+    owner = db.get(InspectionRun, new_run_id)
+    assert evidence is not None
+    assert owner is not None
+
+    orphan_id = 700000 + int(uuid.uuid4().hex[:4], 16) % 10000
+    while db.get(InspectionRun, orphan_id) is not None or db.get(EvidenceRecord, orphan_id) is not None:
+        orphan_id += 1
+
+    orphan_evidence = EvidenceRecord(
+        id=orphan_id,
+        project_id=evidence.project_id,
+        type="inspection_doc",
+        title="Orphan evidence",
+        storage_key=f"evidence/{_unique()}.pdf",
+    )
+    db.add(orphan_evidence)
+    db.flush()
+    owner_run = InspectionRun(
+        project_id=evidence.project_id,
+        master_drawing_id=owner.master_drawing_id,
+        evidence_id=orphan_evidence.id,
+        status="complete",
+    )
+    db.add(owner_run)
+    db.commit()
+
+    resolved = resolve_inspection_run_id(db, str(orphan_evidence.id))
+    assert resolved == owner_run.id
 
 
 def test_resolve_honors_explicit_inspection_run_id(db: Session) -> None:

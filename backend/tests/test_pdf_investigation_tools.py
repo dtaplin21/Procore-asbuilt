@@ -16,6 +16,7 @@ from ai.agents.tools.pdf_investigation import (
     render_pdf_page,
     run_pdf_investigation,
 )
+from ai.pipelines.evidence_page_investigation import PageInvestigationResult
 from ai.pipelines.pdf_link_follower import (
     FetchedLinkedPdf,
     LinkFollowResult,
@@ -147,11 +148,13 @@ def test_extract_attachment_clues_aggregates_all_pages(
 
 
 @patch("ai.agents.tools.pdf_investigation.follow_and_capture_links")
-@patch("ai.agents.tools.pdf_investigation.extract_page_clues")
+@patch("ai.pipelines.evidence_page_investigation.investigate_pdf_page")
+@patch("ai.pipelines.evidence_page_investigation.extract_inspection_document")
 @patch("ai.agents.tools.pdf_investigation.extract_attachment_clues")
 def test_investigate_pdf_links_external_and_internal(
     mock_extract_attachment_clues: MagicMock,
-    mock_extract_page_clues: MagicMock,
+    mock_extract_inspection_document: MagicMock,
+    mock_investigate_pdf_page: MagicMock,
     mock_follow: MagicMock,
     tmp_path: Path,
 ) -> None:
@@ -176,19 +179,23 @@ def test_investigate_pdf_links_external_and_internal(
         "positioned_term_count": 1,
         "survey_hints": {"stations": [], "coordinate_pairs": []},
     }
-    mock_extract_page_clues.return_value = {
-        "text": "Location: COLO STA 10+50",
-        "word_count": 4,
-        "page_count": 2,
-        "positioned_term_count": 1,
-        "survey_hints": {"stations": ["10+50"], "coordinate_pairs": []},
-    }
+    mock_extract_inspection_document.return_value.full_text.return_value = (
+        "See detail on page 2"
+    )
+    mock_investigate_pdf_page.return_value = PageInvestigationResult(
+        page=2,
+        ocr_text="Location: COLO STA 10+50",
+        vision_text="",
+        combined_text="Location: COLO STA 10+50",
+        ocr_word_count=4,
+        vision_word_count=0,
+    )
 
     summaries = investigate_pdf_links(pdf_path, max_links=10)
 
     assert mock_follow.called
     assert mock_extract_attachment_clues.call_count >= 1
-    assert mock_extract_page_clues.call_count >= 1
+    assert mock_investigate_pdf_page.call_count >= 1
     urls = {item.url for item in summaries}
     assert "https://example.com/install.pdf" in urls
     assert "internal:page-2" in urls

@@ -5,7 +5,8 @@ if (process.env.PLAYWRIGHT_CHROME_BIN) {
 }
 
 const RUN_ID = 15;
-const OBJECTS_URL = `/objects?projectId=1&drawingId=10&run=${RUN_ID}`;
+const INSPECTION_TYPE = 'Civil';
+const OBJECTS_URL = `/objects?projectId=1&drawingId=10&run=${RUN_ID}&inspectionType=civil`;
 
 const SAMPLE_RUN = {
   id: RUN_ID,
@@ -43,6 +44,7 @@ interface StoredMarkup {
   createdAt: string;
   updatedAt: string;
   inspectionRunId: number | null;
+  inspectionLayerId?: number | null;
   isInspectionHighlight: boolean;
 }
 
@@ -257,13 +259,14 @@ async function setupObjectsMocks(page: Page) {
         kind: String(item.kind ?? 'polyline'),
         points: item.points as [number, number][],
         label: (item.label as string | null) ?? null,
-        inspectionType: (item.inspection_type as string | null) ?? null,
+        inspectionType: (item.inspection_type as string | null) ?? INSPECTION_TYPE,
         status: (item.status as string | null) ?? null,
         color: (item.color as string | null) ?? null,
         createdBy: 'inspector',
         createdAt: '2026-12-10T00:00:00Z',
         updatedAt: '2026-12-10T00:00:00Z',
-        inspectionRunId: Number(item.inspection_run_id ?? RUN_ID),
+        inspectionRunId: item.inspection_run_id == null ? null : Number(item.inspection_run_id),
+        inspectionLayerId: 1,
         isInspectionHighlight: Boolean(item.is_inspection_highlight),
       };
       markups.push(row);
@@ -288,13 +291,14 @@ async function setupObjectsMocks(page: Page) {
         kind: String(body.kind ?? 'polyline'),
         points: body.points as [number, number][],
         label: (body.label as string | null) ?? null,
-        inspectionType: (body.inspection_type as string | null) ?? null,
+        inspectionType: (body.inspection_type as string | null) ?? INSPECTION_TYPE,
         status: (body.status as string | null) ?? null,
         color: (body.color as string | null) ?? null,
         createdBy: 'inspector',
         createdAt: '2026-12-10T00:00:00Z',
         updatedAt: '2026-12-10T00:00:00Z',
-        inspectionRunId: Number(body.inspection_run_id ?? RUN_ID),
+        inspectionRunId: body.inspection_run_id == null ? null : Number(body.inspection_run_id),
+        inspectionLayerId: 1,
         isInspectionHighlight: Boolean(body.is_inspection_highlight),
       };
       markups.push(row);
@@ -436,6 +440,7 @@ test.describe('Full-screen inspection line highlighting E2E', () => {
       kind: 'polyline',
       status: 'Passed',
       color: '#F97316',
+      inspection_type: INSPECTION_TYPE,
       inspection_run_id: RUN_ID,
       is_inspection_highlight: true,
     });

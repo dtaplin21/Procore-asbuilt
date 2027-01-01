@@ -338,9 +338,85 @@ describe("ObjectsPage", () => {
     expect(screen.getByTestId("objects-inspections-page-hint")).toBeInTheDocument();
     expect(screen.queryByTestId("overlay-rect-0")).not.toBeInTheDocument();
     await waitFor(() => {
-      expect(mockMarkupUrls(fetchMock).some((url) => url.includes(`inspection_run_id=${RUN_ID}`))).toBe(
-        true,
-      );
+      expect(
+        mockMarkupUrls(fetchMock).some((url) => url.includes("/overlays") && url.includes(`inspection_run_id=${RUN_ID}`)),
+      ).toBe(true);
+    });
+  });
+
+  it("lists the photo inspection types in the existing Inspection dropdown", async () => {
+    renderObjects(`/objects?projectId=${PROJECT_ID}&drawingId=${DRAWING_ID}`);
+    await waitForDrawingCanvasReady();
+    const trigger = screen.getByTestId("objects-inspection-select");
+    expect(trigger).toHaveTextContent("Select inspection");
+    fireEvent.click(trigger);
+    const labels = [
+      "Civil",
+      "Structural",
+      "Architectural",
+      "Fire Protection",
+      "Mechanical Dry",
+      "Electrical",
+      "Mechanical Wet",
+      "Plumbing",
+      "Med Gas",
+      "Drywall",
+      "Suspended Ceiling",
+      "Firestopping",
+    ];
+    for (const label of labels) {
+      expect(await screen.findByRole("option", { name: label })).toBeInTheDocument();
+    }
+    expect(screen.queryByRole("option", { name: `#${RUN_ID}` })).not.toBeInTheDocument();
+  });
+
+  it("does not select a type or unlock edit from a canonicalizable run type", async () => {
+    const previous = fetchMock.getMockImplementation();
+    fetchMock.mockImplementation((input: RequestInfo | URL) => {
+      const url = requestUrl(input);
+      if (url.includes(`/inspections/runs/${RUN_ID}`) && !url.includes("/progress")) {
+        return jsonResponse({ ...SAMPLE_RUN, inspection_type: "Fire Protection" });
+      }
+      return previous!(input);
+    });
+
+    renderObjects(
+      `/objects?projectId=${PROJECT_ID}&drawingId=${DRAWING_ID}&run=${RUN_ID}`,
+    );
+
+    await waitForDrawingCanvasReady();
+    expect(screen.getByTestId("objects-inspection-select")).toHaveTextContent(
+      "Select inspection",
+    );
+    expect(screen.getByTestId("touch-inspection-hint")).toHaveTextContent(
+      "Select an inspection type before highlighting.",
+    );
+    fireEvent.click(screen.getByTestId("tool-full-view"));
+    expect(screen.getByTestId("highlight-arm-button")).toBeDisabled();
+    expect(screen.getByTestId("highlight-erase-button")).toBeDisabled();
+    expect(screen.getByTestId("highlight-save-button")).toBeDisabled();
+    await waitFor(() => {
+      expect(
+        mockMarkupUrls(fetchMock).some(
+          (url) =>
+            url.includes("/markups") &&
+            (url.includes("inspection_type=Fire") || url.includes("inspection_type=Civil")),
+        ),
+      ).toBe(false);
+    });
+  });
+
+  it("unlocks highlighting when an inspection type is selected", async () => {
+    renderObjects(
+      `/objects?projectId=${PROJECT_ID}&drawingId=${DRAWING_ID}&inspectionType=civil`,
+    );
+    await waitForDrawingCanvasReady();
+    fireEvent.click(screen.getByTestId("tool-full-view"));
+    expect(screen.getByTestId("highlight-arm-button")).not.toBeDisabled();
+    await waitFor(() => {
+      expect(
+        mockMarkupUrls(fetchMock).some((url) => url.includes("inspection_type=Civil")),
+      ).toBe(true);
     });
   });
 
@@ -379,7 +455,9 @@ describe("ObjectsPage", () => {
     renderObjects(`/objects?projectId=${PROJECT_ID}&drawingId=${DRAWING_ID}&run=${RUN_ID}`);
 
     await waitForDrawingCanvasReady();
-    expect(screen.getByTestId("touch-inspection-hint")).toBeInTheDocument();
+    expect(screen.getByTestId("touch-inspection-hint")).toHaveTextContent(
+      "Select an inspection type before highlighting.",
+    );
     expect(screen.getByTestId("highlight-save-button")).toBeInTheDocument();
   });
 

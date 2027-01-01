@@ -55,6 +55,7 @@ function renderViewer() {
         drawing={sampleDrawing}
         touchInspection
         inspectionRunId={15}
+        drawingInspectionType="Civil"
         inspectionHighlightEnabled
       />
     </QueryClientProvider>,
@@ -113,7 +114,8 @@ describe("DrawingViewer full-screen inspection highlighting flow", () => {
         inspectionNumber: "15",
         notes: "Conduit run verified",
       }),
-      inspectionType: null,
+      inspectionType: "Civil",
+      inspectionLayerId: 7,
       status: "Passed",
       color: "#F97316",
       inspectionRunId: 15,
@@ -194,6 +196,7 @@ describe("DrawingViewer full-screen inspection highlighting flow", () => {
       kind: "polyline",
       color: "#F97316",
       status: "Passed",
+      inspectionType: "Civil",
       inspectionRunId: 15,
       isInspectionHighlight: true,
       label: formatInspectionHighlightLabel({
@@ -239,7 +242,7 @@ describe("DrawingViewer full-screen inspection highlighting flow", () => {
     expect(screen.getByTestId("touch-highlight-layer")).toHaveAttribute("data-armed", "true");
   });
 
-  it("keeps highlight, erase, and save locked until a run for the drawing is selected", () => {
+  it("keeps highlight, erase, and save locked until an inspection type is selected", () => {
     const qc = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
@@ -292,7 +295,8 @@ describe("DrawingViewer full-screen inspection highlighting flow", () => {
         [0.9, 0.5],
       ],
       label: "Inspected",
-      inspectionType: null,
+      inspectionType: "Civil",
+      inspectionLayerId: 7,
       status: "Passed",
       color: "#22C55E",
       inspectionRunId: 15,
@@ -321,7 +325,8 @@ describe("DrawingViewer full-screen inspection highlighting flow", () => {
         expect.anything(),
         77,
         expect.any(Array),
-        15,
+        null,
+        "Civil",
       );
       expect(screen.getByRole("alert")).toHaveTextContent("Could not erase the saved highlight.");
     });

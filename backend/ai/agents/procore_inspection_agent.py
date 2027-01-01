@@ -393,14 +393,9 @@ async def match_inspection_number_to_procore(
             best_score, best_cand = scored_shared[0]
             second_score = scored_shared[1][0]
             if best_score >= 0.35 and (best_score - second_score) >= 0.08:
-                from observability.degraded import has_degraded_feature
-
                 # Lexical-only ranking after embedding fallback must not look model-backed.
-                method = (
-                    "rag_lexical_fallback"
-                    if has_degraded_feature("rag_embeddings")
-                    else "rag_disambiguated"
-                )
+                used_embeddings = any(hit.vector_score > 0.0 for hit in rag_hits)
+                method = "rag_disambiguated" if used_embeddings else "rag_lexical_fallback"
                 return InspectionMatchResult(
                     best_cand,
                     "matched",
@@ -875,6 +870,7 @@ async def run_procore_inspection_agent_sync(
         db,
         company_id=company_id,
         notes_conflict_checker=notes_conflict_checker,
+        embed_fn=embed_fn,
     )
     return {
         **crawl,

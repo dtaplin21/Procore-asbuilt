@@ -18,6 +18,7 @@ export interface DrawingMarkup {
   createdAt: string;
   updatedAt: string;
   inspectionRunId?: number | null;
+  inspectionLayerId?: number | null;
   isInspectionHighlight?: boolean;
 }
 
@@ -30,6 +31,7 @@ export interface NewMarkup {
   status?: string | null;
   color?: string | null;
   inspectionRunId?: number | null;
+  inspectionLayerId?: number | null;
   isInspectionHighlight?: boolean;
 }
 

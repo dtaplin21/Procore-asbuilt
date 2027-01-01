@@ -6,12 +6,12 @@ from dataclasses import dataclass
 
 from sqlalchemy.orm import Session
 
+from config import settings
 from models.drawing_region import DrawingRegion
 from models.models import Drawing
 from services.master_sheet_line_inventory import (
     MasterSheetLineInventory,
     get_master_sheet_line_inventory,
-    master_sheet_lines_required_for_matching,
 )
 
 
@@ -79,12 +79,12 @@ def get_master_drawing_index_readiness(
     base_ready = index_status == "ready" and region_count > 0
 
     inventory: MasterSheetLineInventory | None = None
-    sheet_ok = True
-    if base_ready and master_sheet_lines_required_for_matching():
+    if base_ready:
         inventory = get_master_sheet_line_inventory(session, drawing_id, page=page)
-        sheet_ok = inventory.is_placable
 
-    is_ready = base_ready and sheet_ok
+    lines_ok = bool(inventory and inventory.line_count > 0)
+    needs_lines = bool(settings.sheet_digitization_enabled)
+    is_ready = index_status == "ready" and region_count > 0 and (lines_ok or not needs_lines)
     return MasterDrawingIndexReadiness(
         index_status=index_status,
         region_count=region_count,

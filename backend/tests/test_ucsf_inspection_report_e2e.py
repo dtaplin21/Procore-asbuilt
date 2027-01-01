@@ -184,7 +184,7 @@ def test_ucsf_report_end_to_end_pipeline(
     response = client.get(f"/api/inspections/{file_id}/match-status")
     body = response.json()
     assert response.status_code == 200
-    assert body["match_status"] == meta["match_status"]
+    assert body["match_status"] == status
     assert contains_forbidden_frontend_score_fields(body) == []
 
 

@@ -25,6 +25,8 @@ export interface ObjectsQueryParams {
   overlayId: string | undefined;
   /** PR5: focused backend region, from ?region=. */
   regionId: string | undefined;
+  /** Drawing-page catalog type slug, from ?inspectionType=. */
+  inspectionType: string | undefined;
 }
 
 export interface UseObjectsQueryParamsResult extends ObjectsQueryParams {
@@ -33,6 +35,7 @@ export interface UseObjectsQueryParamsResult extends ObjectsQueryParams {
   setRun: (runId: string | null) => void;
   setOverlay: (overlayId: string | null) => void;
   setRegion: (regionId: string | null) => void;
+  setInspectionType: (inspectionType: string | null) => void;
   clearRunAndOverlay: () => void;
 }
 
@@ -54,6 +57,7 @@ export function useObjectsQueryParams(): UseObjectsQueryParamsResult {
         next.delete("run");
         next.delete("overlay");
         next.delete("region");
+        next.delete("inspectionType");
         return next;
       });
     },
@@ -75,6 +79,7 @@ export function useObjectsQueryParams(): UseObjectsQueryParamsResult {
         // same project. Overlay and region focus belong to the previous sheet.
         if (previousProjectId && previousProjectId !== projectId) {
           next.delete("run");
+          next.delete("inspectionType");
         }
         next.delete("overlay");
         next.delete("region");
@@ -133,6 +138,21 @@ export function useObjectsQueryParams(): UseObjectsQueryParamsResult {
     [setSearchParams],
   );
 
+  const setInspectionType = useCallback(
+    (inspectionType: string | null) => {
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev);
+        if (inspectionType) {
+          next.set("inspectionType", inspectionType);
+        } else {
+          next.delete("inspectionType");
+        }
+        return next;
+      });
+    },
+    [setSearchParams],
+  );
+
   const clearRunAndOverlay = useCallback(() => {
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
@@ -148,11 +168,13 @@ export function useObjectsQueryParams(): UseObjectsQueryParamsResult {
     runId: params.runId,
     overlayId: params.overlayId,
     regionId: params.regionId,
+    inspectionType: params.inspectionType,
     setProject,
     setDrawing,
     setRun,
     setOverlay,
     setRegion,
+    setInspectionType,
     clearRunAndOverlay,
   };
 }

@@ -95,5 +95,7 @@ export function objectsSearchParamsAfterProjectChange(
   next.delete("drawingId");
   next.delete("run");
   next.delete("overlay");
+  next.delete("region");
+  next.delete("inspectionType");
   return next;
 }

@@ -97,7 +97,7 @@ jobs:
       - name: Apply database migrations
         working-directory: backend
         env:
-          DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/procore_int
+          DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/procore_int?sslmode=disable
           APP_ENV: development
           AUTH_REQUIRED: "false"
         run: python -m alembic upgrade head
@@ -105,7 +105,7 @@ jobs:
       - name: Run backend pytest
         working-directory: backend
         env:
-          DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/procore_int
+          DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/procore_int?sslmode=disable
           APP_ENV: development
           AUTH_REQUIRED: "false"
         run: python -m pytest -q

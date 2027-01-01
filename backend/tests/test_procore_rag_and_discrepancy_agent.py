@@ -22,6 +22,7 @@ if str(BACKEND_DIR) not in sys.path:
 os.environ.setdefault("DATABASE_URL", "sqlite:///:memory:")
 
 from database import Base  # noqa: E402
+from models.drawing_inspection_layer import DrawingInspectionLayer  # noqa: E402
 from models.drawing_markup import DrawingMarkup  # noqa: E402
 from models.inspection_discrepancy import InspectionDiscrepancy  # noqa: E402
 from models.models import Company, Drawing, JobQueue, ProcoreConnection, Project, User  # noqa: E402
@@ -61,6 +62,7 @@ def _make_session():
             ProcoreConnection.__table__,
             Project.__table__,
             Drawing.__table__,
+            DrawingInspectionLayer.__table__,
             DrawingMarkup.__table__,
             ProcoreAccountInspection.__table__,
             InspectionProcoreLink.__table__,

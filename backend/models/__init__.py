@@ -18,6 +18,7 @@ from .drawing_legend_grounding_hit import DrawingLegendGroundingHit
 from .drawing_symbol import DrawingSymbol
 from .drawing_overlay import DrawingOverlay, UnresolvedEvidence
 from .drawing_region import DrawingRegion
+from .drawing_inspection_layer import DrawingInspectionLayer
 from .inspection_run import InspectionRun
 from .legend_reference import (
     DrawingLegendAbbreviation,
@@ -42,6 +43,7 @@ __all__ = [
     "DrawingLegendGroundingHit",
     "DrawingSymbol",
     "DrawingRegion",
+    "DrawingInspectionLayer",
     "DrawingOverlay",
     "UnresolvedEvidence",
     "InspectionRun",

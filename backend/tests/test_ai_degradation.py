@@ -10,7 +10,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from errors import AIUnavailable, AppError
+from errors import AIUnavailable, AppError, MissingAPIKey
 from observability.degraded import (
     degraded_meta,
     mark_degraded,
@@ -55,6 +55,45 @@ def test_with_ai_fallback_logs_and_uses_fallback(caplog):
     assert meta["degraded"] is True
     assert meta["warnings"][0]["code"] == "AI_DEGRADED"
     assert meta["warnings"][0]["feature"] == "discrepancy_notes"
+
+
+def test_with_ai_fallback_treats_missing_api_key_as_ai_failure():
+    async def boom():
+        raise MissingAPIKey("OPENAI_API_KEY is not set")
+
+    result = asyncio.run(with_ai_fallback("rag_embeddings", boom, lambda: None))
+    assert result is None
+    meta = degraded_meta()
+    assert meta is not None
+    assert meta["warnings"][0]["error_type"] == "MissingAPIKey"
+
+
+def test_embed_text_uses_injected_fake_without_checking_api_key(monkeypatch):
+    from ai.rag.procore_asbuilt_rag import embed_text
+    from config import settings
+
+    monkeypatch.setattr(settings, "openai_api_key", None)
+
+    async def fake_embed(text: str):
+        return [1.0, 0.0] if "heat" in text.lower() else [0.0, 1.0]
+
+    vec = asyncio.run(embed_text("heat trace", embed_fn=fake_embed))
+    assert vec == [1.0, 0.0]
+    assert degraded_meta() is None
+
+
+def test_embed_text_without_key_falls_back(monkeypatch):
+    from ai.rag.procore_asbuilt_rag import embed_text
+    from config import settings
+
+    monkeypatch.setattr(settings, "openai_api_key", None)
+
+    vec = asyncio.run(embed_text("heat trace"))
+    assert vec is None
+    meta = degraded_meta()
+    assert meta is not None
+    assert meta["warnings"][0]["feature"] == "rag_embeddings"
+    assert meta["warnings"][0]["error_type"] == "MissingAPIKey"
 
 
 def test_with_ai_fallback_rethrows_app_errors():

@@ -4,7 +4,8 @@ DB-backed tests use ``SessionLocal`` against ``DATABASE_URL`` (``backend/.env``)
 If Postgres is local without TLS but the URL enforces SSL (``sslmode=require``),
 use ``?sslmode=disable`` in the URL for pytest against Docker/dev Postgres, or
 set ``DATABASE_SSL_INSECURE_DEV=true`` for encrypted-but-unverified cloud DB
-(see ``config.sqlalchemy_connect_args``).
+(see ``config.sqlalchemy_connect_args``). Local Postgres without TLS can rely on
+libpq ``sslmode=prefer``.
 """
 
 from __future__ import annotations
@@ -34,6 +35,18 @@ def _unique_id() -> str:
     return uuid.uuid4().hex[:12]
 
 
+@pytest.fixture(autouse=True)
+def _reset_ai_degraded_state() -> Iterator[None]:
+    """Keep AI fallback flags from leaking between tests in a full pytest run."""
+    from observability.degraded import reset_degraded
+
+    reset_degraded()
+    try:
+        yield
+    finally:
+        reset_degraded()
+
+
 @pytest.fixture
 def db_session() -> Iterator[Session]:
     session = SessionLocal()
@@ -42,6 +55,12 @@ def db_session() -> Iterator[Session]:
     finally:
         session.rollback()
         session.close()
+
+
+@pytest.fixture
+def db(db_session):
+    """Alias for tests written against the older `db` fixture name."""
+    return db_session
 
 
 @pytest.fixture
