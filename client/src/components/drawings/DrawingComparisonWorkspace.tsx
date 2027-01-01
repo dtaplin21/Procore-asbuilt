@@ -27,6 +27,7 @@ export type DrawingComparisonWorkspaceProps = {
   projectId: number;
   masterDrawing: DrawingWorkspaceDrawing | null;
   selectedInspectionRunId?: number | null;
+  drawingInspectionType?: string | null;
   inspectionHighlightEnabled?: boolean;
   inspectionLabel?: string | null;
   /** When provided, parent owns overlay fetch (Objects page). Enables severity filtering. */
@@ -50,6 +51,7 @@ export function DrawingComparisonWorkspace({
   projectId,
   masterDrawing,
   selectedInspectionRunId = null,
+  drawingInspectionType = null,
   inspectionHighlightEnabled,
   inspectionLabel = null,
   overlays: overlaysProp,
@@ -180,6 +182,7 @@ export function DrawingComparisonWorkspace({
           projectId={projectId}
           drawing={masterDrawing}
           inspectionRunId={selectedInspectionRunId}
+          drawingInspectionType={drawingInspectionType}
           inspectionHighlightEnabled={inspectionHighlightEnabled}
           inspectionLabel={inspectionLabel}
           overlays={visibleOverlays}

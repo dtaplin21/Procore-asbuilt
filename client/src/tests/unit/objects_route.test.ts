@@ -37,7 +37,15 @@ describe("parseObjectsRouteParams", () => {
       runId: "15",
       overlayId: "42",
       regionId: "7",
+      inspectionType: undefined,
     });
+  });
+
+  it("reads inspectionType", () => {
+    const params = new URLSearchParams(
+      "projectId=2&drawingId=8&inspectionType=mechanical-wet",
+    );
+    expect(parseObjectsRouteParams(params).inspectionType).toBe("mechanical-wet");
   });
 });
 
@@ -50,8 +58,11 @@ describe("objectsPagePathWithParams", () => {
         runId: "15",
         overlayId: "42",
         regionId: "7",
+        inspectionType: "civil",
       }),
-    ).toBe("/objects?projectId=2&drawingId=8&run=15&overlay=42&region=7");
+    ).toBe(
+      "/objects?projectId=2&drawingId=8&run=15&overlay=42&region=7&inspectionType=civil",
+    );
   });
 });
 

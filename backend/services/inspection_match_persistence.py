@@ -225,10 +225,9 @@ def resolve_inspection_run_id(
 ) -> int | None:
     """Map an API/job identifier to an inspection run id.
 
-    ``inspection_run_id`` wins when provided (upload/job path). Otherwise
-    ``inspection_id`` may be an evidence record id or a run id. Evidence ids
-    are resolved before run ids so numeric collisions (e.g. evidence 266 vs
-    run 266) attach to the run that owns that evidence file.
+    ``inspection_run_id`` wins when provided (upload/job path). Otherwise an
+    exact ``InspectionRun`` primary key wins. Only after that does the function
+    treat ``inspection_id`` as an evidence record id or other indirect ref.
     """
     if inspection_run_id is not None:
         run = (
@@ -244,6 +243,14 @@ def resolve_inspection_run_id(
 
     numeric_id = int(inspection_id)
 
+    run = (
+        session.query(InspectionRun)
+        .filter(InspectionRun.id == numeric_id)
+        .first()
+    )
+    if run is not None:
+        return numeric_id
+
     evidence = (
         session.query(EvidenceRecord)
         .filter(EvidenceRecord.id == numeric_id)
@@ -258,14 +265,6 @@ def resolve_inspection_run_id(
         )
         if run is not None:
             return cast(int, run.id)
-
-    run = (
-        session.query(InspectionRun)
-        .filter(InspectionRun.id == numeric_id)
-        .first()
-    )
-    if run is not None:
-        return numeric_id
 
     run = (
         session.query(InspectionRun)

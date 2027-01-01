@@ -158,17 +158,25 @@ def delete_inspection_run_from_project(
     if run is None:
         return False
 
-    live_highlights = (
+    live_unmapped_highlights = (
         db.query(DrawingMarkup)
         .filter(
             DrawingMarkup.inspection_run_id == run_id,
             DrawingMarkup.is_inspection_highlight.is_(True),
             DrawingMarkup.deleted_at.is_(None),
+            DrawingMarkup.inspection_layer_id.is_(None),
         )
         .count()
     )
-    if live_highlights:
+    if live_unmapped_highlights:
         raise Conflict("Cannot delete this inspection while highlights remain.")
+
+    # Layered and soft-deleted highlights keep their rows; drop run provenance
+    # so ON DELETE RESTRICT cannot block evidence-run removal.
+    db.query(DrawingMarkup).filter(
+        DrawingMarkup.inspection_run_id == run_id,
+        DrawingMarkup.is_inspection_highlight.is_(True),
+    ).update({DrawingMarkup.inspection_run_id: None}, synchronize_session=False)
 
     evidence_id = cast(Optional[int], getattr(run, "evidence_id", None))
     file_id = str(evidence_id) if evidence_id is not None else None

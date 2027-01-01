@@ -129,13 +129,13 @@ describe("InspectionUploadForm", () => {
     expect(screen.getByTestId("inspection-upload-submit")).not.toBeDisabled();
   });
 
-  it("shows indexing banner when master index is not ready", async () => {
+  it("stores the upload without showing an indexing banner", async () => {
     uploadInspectionRunEvidenceMock.mockResolvedValue({
       evidence_id: "99",
-      overlays_created: 1,
+      overlays_created: 0,
       unresolved_count: 0,
       untagged_region_count: 0,
-      overlay_ids: ["1"],
+      overlay_ids: [],
       master_index_status: "pending",
       master_index_ready: false,
     });
@@ -149,9 +149,10 @@ describe("InspectionUploadForm", () => {
     fireEvent.click(screen.getByTestId("inspection-upload-rename-confirm"));
 
     await waitFor(() => {
-      expect(
-        screen.getByTestId("inspection-upload-index-pending-banner"),
-      ).toHaveTextContent("Master drawing is still being indexed");
+      expect(uploadInspectionRunEvidenceMock).toHaveBeenCalled();
     });
+    expect(
+      screen.queryByTestId("inspection-upload-index-pending-banner"),
+    ).not.toBeInTheDocument();
   });
 });

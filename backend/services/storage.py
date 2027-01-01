@@ -268,9 +268,13 @@ class StorageService:
     def list_drawings(self, project_id: int) -> List[Drawing]:
         return drawing_store.list_drawings(self.db, project_id)
 
+    def list_master_drawings(self, project_id: int) -> List[Drawing]:
+        """Master sheets only. Inspection and linked evidence drawings stay off this list."""
+        return drawing_store.list_master_drawings(self.db, project_id)
+
     def list_drawings_by_project(self, project_id: int) -> List[Drawing]:
-        """List drawings for a project, newest-first. Stable ordering for selection UIs."""
-        return drawing_store.list_drawings(self.db, project_id)
+        """List master sheets for a project, newest-first. Stable ordering for selection UIs."""
+        return drawing_store.list_master_drawings(self.db, project_id)
 
     def get_drawing(self, project_id: int, drawing_id: int) -> Optional[Drawing]:
         return drawing_store.get_drawing(self.db, project_id, drawing_id)

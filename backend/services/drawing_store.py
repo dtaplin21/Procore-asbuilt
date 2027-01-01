@@ -41,10 +41,32 @@ def get_drawing_by_id(db: Session, drawing_id: int) -> Optional[Drawing]:
     return db.query(Drawing).filter(Drawing.id == drawing_id).first()
 
 
+# Sheets a person uploads or syncs as project drawings. Inspection PDFs and
+# linked install sheets are stored as drawing rows for indexing, but they are
+# not master-sheet candidates.
+MASTER_SHEET_SOURCES = ("upload", "procore")
+
+
+def is_master_sheet_source(source: Optional[str]) -> bool:
+    return (source or "").strip().lower() in MASTER_SHEET_SOURCES
+
+
 def list_drawings(db: Session, project_id: int) -> List[Drawing]:
     return (
         db.query(Drawing)
         .filter(Drawing.project_id == project_id)
+        .order_by(Drawing.created_at.desc(), Drawing.id.desc())
+        .all()
+    )
+
+
+def list_master_drawings(db: Session, project_id: int) -> List[Drawing]:
+    return (
+        db.query(Drawing)
+        .filter(
+            Drawing.project_id == project_id,
+            Drawing.source.in_(MASTER_SHEET_SOURCES),
+        )
         .order_by(Drawing.created_at.desc(), Drawing.id.desc())
         .all()
     )
@@ -78,7 +100,10 @@ def search_drawings(
     ``uploaded_desc`` is last uploaded to first. A name fragment in ``query``
     limits both the recent pins and the rest of the page.
     """
-    rows = db.query(Drawing).filter(Drawing.project_id == project_id)
+    rows = db.query(Drawing).filter(
+        Drawing.project_id == project_id,
+        Drawing.source.in_(MASTER_SHEET_SOURCES),
+    )
     text = (query or "").strip()
     if text:
         rows = rows.filter(Drawing.name.ilike(f"%{_like_fragment(text)}%", escape="\\"))

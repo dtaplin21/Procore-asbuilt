@@ -36,7 +36,6 @@ export default function InspectionUploadForm({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [pendingFile, setPendingFile] = useState<File | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
-  const [indexPendingMessage, setIndexPendingMessage] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
 
   const {
@@ -68,7 +67,6 @@ export default function InspectionUploadForm({
     if (!file || !resolvedMasterDrawingId) return;
 
     setUploadError(null);
-    setIndexPendingMessage(null);
     setPendingFile(file);
   };
 
@@ -76,7 +74,6 @@ export default function InspectionUploadForm({
     if (!resolvedMasterDrawingId) return;
 
     setUploadError(null);
-    setIndexPendingMessage(null);
     setUploading(true);
 
     void (async () => {
@@ -110,18 +107,6 @@ export default function InspectionUploadForm({
             untagged_region_count: response.untagged_region_count,
           }),
         });
-
-        if (!response.master_index_ready) {
-          const indexMessage =
-            response.master_index_status === "processing"
-              ? "Master drawing is still being indexed. Location matching will run when indexing finishes."
-              : "Master drawing is still being indexed…";
-          setIndexPendingMessage(indexMessage);
-          toast({
-            title: "Master drawing indexing",
-            description: indexMessage,
-          });
-        }
 
         onUploaded?.({
           runId: run.id,
@@ -163,21 +148,12 @@ export default function InspectionUploadForm({
           )}
         </p>
         <p className="text-xs text-muted-foreground">
-          Upload an inspection document (PDF or image). Findings are mapped onto the
-          project master sheet — open the run on Objects to review overlays.
+          Upload an inspection document (PDF or image). The file is stored with this
+          project and is not analyzed by the AI model.
         </p>
         {uploadError ? (
           <p className="text-xs text-destructive" data-testid="inspection-upload-error">
             {uploadError}
-          </p>
-        ) : null}
-        {indexPendingMessage ? (
-          <p
-            className="text-xs text-amber-800"
-            data-testid="inspection-upload-index-pending-banner"
-            role="status"
-          >
-            {indexPendingMessage}
           </p>
         ) : null}
       </div>
@@ -202,7 +178,7 @@ export default function InspectionUploadForm({
           {uploading ? (
             <>
               <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-              Processing…
+              Uploading…
             </>
           ) : (
             <>
@@ -220,7 +196,7 @@ export default function InspectionUploadForm({
             uploading={uploading}
             disabled={uploadDisabled}
             submitLabel="Upload inspection"
-            uploadingLabel="Processing…"
+            uploadingLabel="Uploading…"
             onConfirm={handleConfirmUpload}
             onCancel={() => {
               setPendingFile(null);

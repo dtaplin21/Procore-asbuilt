@@ -297,3 +297,49 @@ class TestDeleteInspectionRun:
         assert response.status_code == 409
         db_session.expire_all()
         assert db_session.query(InspectionRun).filter_by(id=run_id).first() is not None
+
+    def test_delete_run_succeeds_when_only_layered_highlights_remain(
+        self,
+        client: TestClient,
+        delete_run_setup,
+    ) -> None:
+        from models.drawing_inspection_layer import DrawingInspectionLayer
+        from models.drawing_markup import DrawingMarkup
+
+        project, drawing, run, _, db_session = delete_run_setup
+        project_id = cast(int, project.id)
+        run_id = cast(int, run.id)
+        drawing_id = cast(int, drawing.id)
+        layer = DrawingInspectionLayer(
+            project_id=project_id,
+            drawing_id=drawing_id,
+            inspection_type="Civil",
+        )
+        db_session.add(layer)
+        db_session.flush()
+        markup = DrawingMarkup(
+            drawing_id=drawing_id,
+            page=1,
+            kind="polyline",
+            points_json=[[0.1, 0.1], [0.2, 0.2]],
+            label="Inspected",
+            inspection_type="Civil",
+            status="Passed",
+            created_by="tester",
+            inspection_run_id=run_id,
+            inspection_layer_id=cast(int, layer.id),
+            is_inspection_highlight=True,
+        )
+        db_session.add(markup)
+        db_session.commit()
+        markup_id = cast(int, markup.id)
+
+        response = client.delete(f"/api/projects/{project_id}/inspections/runs/{run_id}")
+        assert response.status_code == 200, response.text
+        db_session.expire_all()
+        assert db_session.query(InspectionRun).filter_by(id=run_id).first() is None
+        remaining = db_session.query(DrawingMarkup).filter_by(id=markup_id).first()
+        assert remaining is not None
+        assert remaining.inspection_layer_id == layer.id
+        assert remaining.inspection_run_id is None
+        assert remaining.deleted_at is None

@@ -23,7 +23,10 @@ from models.document_clue import DocumentClue
 from models.document_extraction import DocumentExtraction
 from models.drawing_text_element import DrawingTextElement
 from models.models import Drawing, EvidenceDrawingLink, EvidenceRecord
-from services.evidence_linking import load_inspection_auxiliary_drawings
+from services.evidence_linking import (
+    load_inspection_auxiliary_drawings,
+    load_linked_drawings,
+)
 from services.evidence_text import (
     build_full_evidence_text,
     build_location_reasoning_excerpt,

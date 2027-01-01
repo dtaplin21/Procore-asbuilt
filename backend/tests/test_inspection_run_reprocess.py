@@ -55,10 +55,23 @@ def _seed_run_with_evidence(db: Session, project: Project) -> tuple[int, int, in
     )
 
 
-def test_reprocess_inspection_run_enqueues_job(
+def _assert_no_inspection_match_job(db: Session, project_id: int) -> None:
+    job = (
+        db.query(JobQueue)
+        .filter(
+            JobQueue.job_type == JOB_TYPE_INSPECTION_MATCH,
+            JobQueue.project_id == project_id,
+        )
+        .order_by(JobQueue.id.desc())
+        .first()
+    )
+    assert job is None
+
+
+def test_reprocess_inspection_run_does_not_enqueue_ai_job(
     client: TestClient, db_session: Session, project: Project
 ) -> None:
-    project_id, run_id, evidence_id, master_id = _seed_run_with_evidence(
+    project_id, run_id, _evidence_id, _master_id = _seed_run_with_evidence(
         db_session, project
     )
 
@@ -69,37 +82,20 @@ def test_reprocess_inspection_run_enqueues_job(
     assert response.status_code == 200
     body = response.json()
     assert body["inspection_run_id"] == run_id
-    assert body["status"] == "processing"
+    assert body["status"] == "complete"
+    assert body["job_id"] == 0
 
     db_session.expire_all()
     run = db_session.get(InspectionRun, run_id)
     assert run is not None
-    assert run.status == "processing"
-    assert run.error_message is None
-
-    job = (
-        db_session.query(JobQueue)
-        .filter(
-            JobQueue.job_type == JOB_TYPE_INSPECTION_MATCH,
-            JobQueue.project_id == project_id,
-        )
-        .order_by(JobQueue.id.desc())
-        .first()
-    )
-    assert job is not None
-    input_data = cast(dict, job.input_data)
-    assert input_data["inspection_id"] == str(evidence_id)
-    assert input_data["drawing_id"] == str(master_id)
-    assert input_data["index_only"] is True
-    assert input_data.get("chain_match") is not True
-    assert input_data["force_investigate"] is True
-    assert input_data["inspection_run_id"] == run_id
+    assert run.status == "complete"
+    _assert_no_inspection_match_job(db_session, project_id)
 
 
-def test_reindex_inspection_run_enqueues_index_only_job(
+def test_reindex_inspection_run_does_not_enqueue_ai_job(
     client: TestClient, db_session: Session, project: Project
 ) -> None:
-    project_id, run_id, evidence_id, master_id = _seed_run_with_evidence(
+    project_id, run_id, _evidence_id, _master_id = _seed_run_with_evidence(
         db_session, project
     )
 
@@ -107,30 +103,16 @@ def test_reindex_inspection_run_enqueues_index_only_job(
         f"/api/projects/{project_id}/inspections/runs/{run_id}/reindex",
     )
     assert response.status_code == 200
-
-    job = (
-        db_session.query(JobQueue)
-        .filter(
-            JobQueue.job_type == JOB_TYPE_INSPECTION_MATCH,
-            JobQueue.project_id == project_id,
-        )
-        .order_by(JobQueue.id.desc())
-        .first()
-    )
-    assert job is not None
-    input_data = cast(dict, job.input_data)
-    assert input_data["index_only"] is True
-    assert input_data.get("chain_match") is not True
-    assert input_data.get("match_only") is not True
-    assert input_data["force_investigate"] is True
-    assert input_data["inspection_id"] == str(evidence_id)
-    assert input_data["drawing_id"] == str(master_id)
+    body = response.json()
+    assert body["status"] == "complete"
+    assert body["job_id"] == 0
+    _assert_no_inspection_match_job(db_session, project_id)
 
 
-def test_rematch_inspection_run_enqueues_match_only_job(
+def test_rematch_inspection_run_does_not_enqueue_match_job(
     client: TestClient, db_session: Session, project: Project
 ) -> None:
-    project_id, run_id, evidence_id, master_id = _seed_run_with_evidence(
+    project_id, run_id, _evidence_id, _master_id = _seed_run_with_evidence(
         db_session, project
     )
 
@@ -143,16 +125,7 @@ def test_rematch_inspection_run_enqueues_match_only_job(
     assert body["status"] == "complete"
     assert body["job_id"] == 0
 
-    job = (
-        db_session.query(JobQueue)
-        .filter(
-            JobQueue.job_type == JOB_TYPE_INSPECTION_MATCH,
-            JobQueue.project_id == project_id,
-        )
-        .order_by(JobQueue.id.desc())
-        .first()
-    )
-    assert job is None
+    _assert_no_inspection_match_job(db_session, project_id)
     db_session.expire_all()
     run = db_session.get(InspectionRun, run_id)
     assert run is not None

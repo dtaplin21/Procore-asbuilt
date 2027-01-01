@@ -15,6 +15,7 @@ describe("InspectionHighlightSaveModal", () => {
         saving={false}
         error={null}
         inspectionRunId={15}
+        inspectionType="Civil"
         onOpenChange={onOpenChange}
         onSubmit={onSubmit}
       />,
@@ -22,9 +23,7 @@ describe("InspectionHighlightSaveModal", () => {
 
     fireEvent.click(screen.getByTestId("inspection-save-confirm-button"));
 
-    expect(screen.getByTestId("inspection-run-identity")).toHaveTextContent(
-      "Inspection run #15",
-    );
+    expect(screen.getByTestId("inspection-run-identity")).toHaveTextContent("Civil");
     expect(screen.getByTestId("inspection-result-error")).toHaveTextContent(
       "Please select Pass or Fail.",
     );
@@ -44,6 +43,7 @@ describe("InspectionHighlightSaveModal", () => {
         saving={false}
         error={null}
         inspectionRunId={900}
+        inspectionType="Civil"
         onOpenChange={onOpenChange}
         onSubmit={onSubmit}
       />,
@@ -77,6 +77,7 @@ describe("InspectionHighlightSaveModal", () => {
         saving={false}
         error="Network error while saving highlight."
         inspectionRunId={901}
+        inspectionType="Civil"
         onOpenChange={onOpenChange}
         onSubmit={onSubmit}
       />,

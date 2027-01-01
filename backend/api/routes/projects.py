@@ -190,10 +190,11 @@ def list_project_drawings(
     project_id: int,
     db: Session = Depends(get_db),
 ):
-    """List all drawings for a project.
+    """List master sheets for a project.
 
     - Metadata comes from database, no filesystem reads
     - Returns drawings with camelCase fields for workspace/sub-drawing selection
+    - Inspection documents and linked evidence sheets are omitted
     - Response shape: { drawings: [...] }
     """
     proj = db.query(Project).filter(Project.id == project_id).first()
@@ -201,7 +202,7 @@ def list_project_drawings(
         raise ProjectNotFound("Project not found")
 
     service = StorageService(db)
-    drawings = service.list_drawings(project_id)
+    drawings = service.list_master_drawings(project_id)
 
     result = []
     for d in drawings:
@@ -281,7 +282,7 @@ def catalog_project_drawings(
     ),
     db: Session = Depends(get_db),
 ) -> DrawingCatalogResponse:
-    """Page drawings in a project by upload date. Registered before /{drawing_id}."""
+    """Page master sheets in a project by upload date. Registered before /{drawing_id}."""
     from services.drawings import DrawingService
 
     payload = DrawingService(db).catalog_project_drawings(

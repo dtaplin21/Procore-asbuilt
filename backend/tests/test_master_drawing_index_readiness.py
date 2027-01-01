@@ -60,7 +60,12 @@ def test_readiness_ready_when_indexed_with_regions(db_session, project) -> None:
     assert readiness.region_count == 1
 
 
-def test_readiness_not_ready_when_index_ready_but_no_sheet_lines(db_session, project) -> None:
+def test_readiness_not_ready_when_index_ready_but_no_sheet_lines(
+    db_session, project, monkeypatch
+) -> None:
+    from config import settings
+
+    monkeypatch.setattr(settings, "sheet_digitization_enabled", True)
     storage = StorageService(db_session)
     drawing = storage.create_drawing(
         project_id=cast(int, project.id),

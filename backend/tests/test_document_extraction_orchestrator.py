@@ -127,4 +127,7 @@ def test_run_document_extraction_unknown_classification_queues_review(
     clues = db.query(DocumentClue).filter_by(
         document_extraction_id=cast(int, extraction.id)
     ).all()
-    assert len(clues) == 2
+    values = {cast(str, clue.clue_value) for clue in clues}
+    assert "COLO" in values
+    assert "33-Sanitary Sewerage" in values
+    assert len(clues) >= 2

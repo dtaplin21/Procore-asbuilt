@@ -319,16 +319,11 @@ def test_ingest_merges_pdf_link_supplemental_text_and_cross_refs(
     )
 
 
-@patch("api.routes.evidence.ingest_evidence_upload_only")
-def test_upload_inspection_run_evidence_enqueues_match_without_full_extraction(
-    mock_upload_only,
+def test_upload_inspection_run_evidence_stores_without_ai_analysis(
     client: TestClient,
     evidence_upload_setup,
 ) -> None:
-    project, master_drawing, run, _storage, db_session = evidence_upload_setup
-    master_id = cast(int, master_drawing.id)
-
-    mock_upload_only.return_value = True
+    project, _master_drawing, run, _storage, db_session = evidence_upload_setup
 
     response = client.post(
         _upload_url(cast(int, project.id), cast(int, run.id)),
@@ -348,14 +343,8 @@ def test_upload_inspection_run_evidence_enqueues_match_without_full_extraction(
     assert body["overlays_created"] == 0
     assert body["overlay_ids"] == []
 
-    mock_upload_only.assert_called_once()
-    call_kwargs = mock_upload_only.call_args.kwargs
-    assert call_kwargs["match_context"].project_id == cast(int, project.id)
-    assert call_kwargs["match_context"].master_drawing_id == master_id
-    assert call_kwargs["match_context"].inspection_run_id == cast(int, run.id)
-
     db_session.refresh(run)
-    assert run.status == "processing"
+    assert run.status == "complete"
 
     extraction_for_evidence = (
         db_session.query(DocumentExtraction)
@@ -363,6 +352,16 @@ def test_upload_inspection_run_evidence_enqueues_match_without_full_extraction(
         .count()
     )
     assert extraction_for_evidence == 0
+
+    job = (
+        db_session.query(JobQueue)
+        .filter(
+            JobQueue.job_type == JOB_TYPE_INSPECTION_MATCH,
+            JobQueue.project_id == cast(int, project.id),
+        )
+        .first()
+    )
+    assert job is None
 
 
 def test_maybe_enqueue_inspection_match_job_skips_without_master_drawing(
@@ -374,6 +373,19 @@ def test_maybe_enqueue_inspection_match_job_skips_without_master_drawing(
         project_id=cast(int, project.id),
         inspection_id="123",
         master_drawing_id=None,
+    )
+    assert job is None
+
+
+def test_maybe_enqueue_inspection_match_job_is_retired(
+    db_session: Session,
+    project,
+) -> None:
+    job = maybe_enqueue_inspection_match_job(
+        db_session,
+        project_id=cast(int, project.id),
+        inspection_id="123",
+        master_drawing_id=1,
     )
     assert job is None
 

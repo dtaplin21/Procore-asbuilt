@@ -71,6 +71,7 @@ class MarkupOut(BaseModel):
     createdAt: datetime = Field(validation_alias="created_at")
     updatedAt: datetime = Field(validation_alias="updated_at")
     inspectionRunId: int | None = Field(default=None, validation_alias="inspection_run_id")
+    inspectionLayerId: int | None = Field(default=None, validation_alias="inspection_layer_id")
     isInspectionHighlight: bool = Field(default=False, validation_alias="is_inspection_highlight")
 
 
@@ -101,7 +102,11 @@ def _markup_or_404(db: Session, markup_id: int):
 def _authorize_markup(request: Request, db: Session, row) -> Drawing:
     drawing = _drawing_or_404(db, int(row.drawing_id))
     _require_drawing_membership(request, db, drawing)
-    if bool(row.is_inspection_highlight) and row.inspection_run_id is not None:
+    if (
+        bool(row.is_inspection_highlight)
+        and row.inspection_layer_id is None
+        and row.inspection_run_id is not None
+    ):
         svc.require_run_for_drawing(db, int(row.drawing_id), int(row.inspection_run_id))
     return drawing
 
@@ -177,11 +182,14 @@ def replace_markup_pieces(
     body: MarkupPiecesIn,
     request: Request,
     inspection_run_id: int | None = Query(default=None),
+    inspection_type: str | None = Query(default=None),
     db: Session = Depends(get_db),
 ):
     row = _markup_or_404(db, markup_id)
     _authorize_markup(request, db, row)
-    svc.assert_markup_run_scope(row, inspection_run_id)
+    svc.assert_markup_highlight_scope(
+        row, inspection_type=inspection_type, inspection_run_id=inspection_run_id
+    )
     return svc.replace_markup_with_pieces(db, row, body.pieces)
 
 
@@ -191,11 +199,14 @@ def patch_markup(
     body: MarkupPatch,
     request: Request,
     inspection_run_id: int | None = Query(default=None),
+    inspection_type: str | None = Query(default=None),
     db: Session = Depends(get_db),
 ):
     row = _markup_or_404(db, markup_id)
     _authorize_markup(request, db, row)
-    svc.assert_markup_run_scope(row, inspection_run_id)
+    svc.assert_markup_highlight_scope(
+        row, inspection_type=inspection_type, inspection_run_id=inspection_run_id
+    )
     return svc.update_markup(db, row, body.model_dump(exclude_unset=True))
 
 
@@ -204,11 +215,14 @@ def remove_markup(
     markup_id: int,
     request: Request,
     inspection_run_id: int | None = Query(default=None),
+    inspection_type: str | None = Query(default=None),
     db: Session = Depends(get_db),
 ):
     row = _markup_or_404(db, markup_id)
     _authorize_markup(request, db, row)
-    svc.assert_markup_run_scope(row, inspection_run_id)
+    svc.assert_markup_highlight_scope(
+        row, inspection_type=inspection_type, inspection_run_id=inspection_run_id
+    )
     svc.delete_markup(db, row)
 
 
@@ -218,8 +232,15 @@ def markup_summary(
     request: Request,
     page: int | None = Query(default=None, ge=1),
     inspection_run_id: int | None = Query(default=None),
+    inspection_type: str | None = None,
     db: Session = Depends(get_db),
 ) -> list[dict[str, Any]]:
     drawing = _drawing_or_404(db, drawing_id)
     _require_drawing_membership(request, db, drawing)
-    return svc.summary(db, drawing_id, page, inspection_run_id=inspection_run_id)
+    return svc.summary(
+        db,
+        drawing_id,
+        page,
+        inspection_run_id=inspection_run_id,
+        inspection_type=inspection_type,
+    )

@@ -15,7 +15,7 @@ export interface InspectionHighlightToolbarProps {
   thickness?: HighlightThickness;
   /** Highlighting is only allowed in full screen mode. */
   fullScreen?: boolean;
-  /** Highlighting stays locked until a run for the open drawing is selected. */
+  /** Highlighting stays locked until an inspection type is selected. */
   inspectionSelected?: boolean;
   unsavedCount: number;
   hasAnyHighlights?: boolean;
@@ -54,7 +54,7 @@ export function InspectionHighlightToolbar({
     >
       <p className="text-xs text-slate-600 sm:text-sm">
         {!inspectionSelected
-          ? "Select an inspection for this drawing before highlighting."
+          ? "Select an inspection type before highlighting."
           : !fullScreen
           ? "Open Full view to highlight or erase on the drawing."
           : erasing

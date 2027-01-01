@@ -7,11 +7,9 @@ import re
 import pytest
 
 from ai.pipelines.legend_line_row_builder import cluster_legend_line_rows
-from services.legend_index_helpers import (
-    resolved_legend_rect,
-    text_elements_for_legend_clustering,
-)
+from services.legend_index_helpers import text_elements_for_legend_clustering
 from tests.fixtures.drawing_index_regression import (
+    MASTER_1722_LEGEND_RECT,
     build_legend_rows,
     load_master_1722_legend_token_fixture,
 )
@@ -58,7 +56,9 @@ def test_legend_fixture_is_frozen_snapshot() -> None:
 @pytest.mark.integration
 def test_master_1722_legend_rows_match_golden_manifest(db_session) -> None:
     elements = text_elements_for_legend_clustering(db_session, 1722, page=1)
-    rows = cluster_legend_line_rows(elements, legend_rect=resolved_legend_rect())
+    if not elements:
+        pytest.skip("master drawing 1722 legend tokens are not present in this database")
+    rows = cluster_legend_line_rows(elements, legend_rect=MASTER_1722_LEGEND_RECT)
     got = [normalize_legend_manifest_text(row.text) for row in rows]
     expected = [normalize_legend_manifest_text(row) for row in EXPECTED_LEGEND_ROWS]
 

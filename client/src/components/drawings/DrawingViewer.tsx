@@ -73,7 +73,9 @@ type Props = {
   projectId?: number | null;
   /** When set, overlays are limited to this inspection run (e.g. Objects `?run=`). */
   inspectionRunId?: number | null;
-  /** True when the selected run belongs to the open drawing. */
+  /** Canonical drawing-page inspection type. Required to highlight or erase. */
+  drawingInspectionType?: string | null;
+  /** True when highlighting is allowed for the open drawing. */
   inspectionHighlightEnabled?: boolean;
   inspectionLabel?: string | null;
   /** When provided, skips internal overlay fetch (parent owns the query). */
@@ -110,6 +112,7 @@ export default function DrawingViewer({
   drawing,
   projectId: projectIdProp,
   inspectionRunId = null,
+  drawingInspectionType = null,
   inspectionHighlightEnabled,
   inspectionLabel = null,
   overlays: overlaysProp,
@@ -143,11 +146,16 @@ export default function DrawingViewer({
   const [cursorPosition, setCursorPosition] = useState<{ x: number; y: number } | null>(null);
   const page = drawing != null && drawing.activePage >= 1 ? drawing.activePage : 1;
   const highlightEnabled =
-    inspectionHighlightEnabled ?? inspectionRunId != null;
+    inspectionHighlightEnabled ?? Boolean(drawingInspectionType);
   const { markups, summary, error: markupError, create, createMany, update, replacePieces, remove } = useDrawingMarkups(
     drawing?.id ?? null,
     page,
-    { userName, inspectionRunId: touchInspection ? inspectionRunId : null },
+    {
+      userName,
+      inspectionRunId:
+        touchInspection && !drawingInspectionType ? inspectionRunId : null,
+      inspectionType: touchInspection ? drawingInspectionType : null,
+    },
   );
   const [tool, setTool] = useState<MarkupTool>("select");
   const [highlightArmed, setHighlightArmed] = useState(false);
@@ -214,7 +222,7 @@ export default function DrawingViewer({
     setErasingHighlight(false);
     setSaveModalOpen(false);
     setSaveError(null);
-  }, [drawing?.id, inspectionRunId]);
+  }, [drawing?.id, inspectionRunId, drawingInspectionType]);
   const [eraseError, setEraseError] = useState<string | null>(null);
   const [selectedHighlightId, setSelectedHighlightId] = useState<string | null>(null);
   const [syncingProcore, setSyncingProcore] = useState(false);
@@ -421,6 +429,7 @@ export default function DrawingViewer({
       setEraseError(null);
       try {
         for (const markup of inspectedMarks) {
+          if (markup.inspectionLayerId == null) continue;
           const res = erasePolylineAlongPath(markup.points, eraserPath);
           if (!res.changed) continue;
           if (res.remaining.length === 0) {
@@ -451,7 +460,7 @@ export default function DrawingViewer({
 
   const saveHighlights = useCallback(
     async (metadata: InspectionHighlightMetadata): Promise<boolean> => {
-      if (draftStrokes.length === 0 || savingHighlight || !highlightEnabled || inspectionRunId == null) return false;
+      if (draftStrokes.length === 0 || savingHighlight || !highlightEnabled || !drawingInspectionType) return false;
       setSavingHighlight(true);
       setSaveError(null);
       const total = draftStrokes.length;
@@ -468,6 +477,7 @@ export default function DrawingViewer({
             label,
             status: metadata.result,
             color: stroke.color,
+            inspectionType: drawingInspectionType,
             inspectionRunId,
             isInspectionHighlight: true,
           })),
@@ -498,7 +508,7 @@ export default function DrawingViewer({
         setSavingHighlight(false);
       }
     },
-    [createMany, draftStrokes, drawingDiscrepanciesQuery, highlightEnabled, inspectionLinksQuery, inspectionRunId, page, savingHighlight],
+    [createMany, draftStrokes, drawingDiscrepanciesQuery, drawingInspectionType, highlightEnabled, inspectionLinksQuery, inspectionRunId, page, savingHighlight],
   );
 
   const resolvedProjectId = projectIdProp ?? drawing?.projectId ?? null;
@@ -981,6 +991,7 @@ export default function DrawingViewer({
           saving={savingHighlight}
           error={saveError}
           inspectionRunId={inspectionRunId}
+          inspectionType={drawingInspectionType}
           inspectionLabel={inspectionLabel}
           onOpenChange={(nextOpen) => {
             setSaveModalOpen(nextOpen);

@@ -25,6 +25,7 @@ from ai.agents.procore_inspection_agent import (
 from api.routes import procore_inspection_links as links_route
 from main import app
 from models.base import Base
+from models.drawing_inspection_layer import DrawingInspectionLayer
 from models.drawing_markup import DrawingMarkup
 from models.inspection_discrepancy import InspectionDiscrepancy
 from models.models import Company, Drawing, JobQueue, ProcoreConnection, Project, User, UserCompany
@@ -71,6 +72,7 @@ def db_session():
             Drawing.__table__,
             ProcoreConnection.__table__,
             JobQueue.__table__,
+            DrawingInspectionLayer.__table__,
             DrawingMarkup.__table__,
             ProcoreAccountInspection.__table__,
             InspectionProcoreLink.__table__,

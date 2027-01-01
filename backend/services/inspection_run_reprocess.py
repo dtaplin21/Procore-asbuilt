@@ -1,15 +1,13 @@
-"""Re-run inspection indexing and/or location matching for an existing run."""
+"""Inspection run reindex/rematch/reprocess endpoints. Documents stay stored."""
 
 from __future__ import annotations
 
-from typing import Any, cast
+from typing import cast
 
 from sqlalchemy.orm import Session
 
 from models.inspection_run import InspectionRun
-from models.models import EvidenceRecord
 from errors import BadRequest, InspectionRunNotFound, NotFound
-from services.inspection_matching_jobs import enqueue_inspection_match_job
 from services.storage import StorageService
 
 
@@ -41,56 +39,15 @@ def _load_run_context(
     return run, evidence_id, master_drawing_id
 
 
-def _clear_investigation_freshness(db: Session, evidence_id: int) -> None:
-    evidence = db.get(EvidenceRecord, evidence_id)
-    if evidence is None:
-        return
-    meta = dict(cast(dict[str, Any] | None, evidence.meta) or {})
-    match_inv = meta.get("matchInvestigation")
-    if isinstance(match_inv, dict):
-        refreshed = dict(match_inv)
-        refreshed.pop("at", None)
-        refreshed.pop("investigation_complete", None)
-        meta["matchInvestigation"] = refreshed
-    evidence.meta = meta  # type: ignore[assignment]
-    db.flush()
-
-
-def _mark_run_processing(db: Session, run_id: int) -> None:
-    StorageService(db).update_inspection_run_status(
-        run_id,
-        "processing",
-        clear_error_message=True,
-    )
-
-
 def reindex_inspection_run(
     db: Session,
     *,
     project_id: int,
     run_id: int,
 ) -> tuple[int, int]:
-    """Enqueue PDF investigation / linked-file indexing only (no master placement)."""
+    """Inspection documents stay stored. AI indexing is not re-run."""
     _load_run_context(db, project_id=project_id, run_id=run_id)
-    run = db.get(InspectionRun, run_id)
-    assert run is not None
-    evidence_id = cast(int, run.evidence_id)
-    master_drawing_id = cast(int, run.master_drawing_id)
-
-    _clear_investigation_freshness(db, evidence_id)
-    _mark_run_processing(db, run_id)
-
-    job = enqueue_inspection_match_job(
-        db,
-        project_id=project_id,
-        inspection_id=str(evidence_id),
-        drawing_id=master_drawing_id,
-        page=1,
-        inspection_run_id=run_id,
-        index_only=True,
-        force_investigate=True,
-    )
-    return run_id, cast(int, job.id)
+    return run_id, 0
 
 
 def rematch_inspection_run(
@@ -110,24 +67,6 @@ def reprocess_inspection_run(
     project_id: int,
     run_id: int,
 ) -> tuple[int, int]:
-    """Enqueue file indexing. Placement on the master drawing is not run."""
+    """Inspection documents stay stored. AI analysis is not re-run."""
     _load_run_context(db, project_id=project_id, run_id=run_id)
-    run = db.get(InspectionRun, run_id)
-    assert run is not None
-    evidence_id = cast(int, run.evidence_id)
-    master_drawing_id = cast(int, run.master_drawing_id)
-
-    _clear_investigation_freshness(db, evidence_id)
-    _mark_run_processing(db, run_id)
-
-    job = enqueue_inspection_match_job(
-        db,
-        project_id=project_id,
-        inspection_id=str(evidence_id),
-        drawing_id=master_drawing_id,
-        page=1,
-        inspection_run_id=run_id,
-        index_only=True,
-        force_investigate=True,
-    )
-    return run_id, cast(int, job.id)
+    return run_id, 0

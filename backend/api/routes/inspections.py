@@ -107,11 +107,10 @@ def create_inspection_run(
     db: Session = Depends(get_db),
 ) -> InspectionRunResponse:
     """
-    Create an inspection run row. Evidence upload starts file indexing.
+    Create an inspection run row. Evidence upload stores the file.
 
     Validates drawing and evidence belong to project. Creates the run with status
-    queued. Placement on the master drawing is retired, so this route never marks
-    a run complete.
+    queued. AI analysis of inspection documents is retired.
     """
     request_fingerprint = {
         "project_id": project_id,
@@ -155,8 +154,7 @@ def create_inspection_run(
             inspection_type=body.inspection_type,
         )
 
-        # skip_pipeline is ignored: there is no synchronous mapping pipeline.
-        # Evidence upload enqueues indexing; rematch/placement is retired.
+        # skip_pipeline is ignored: inspection documents are stored without AI analysis.
         _ = body.skip_pipeline
 
         response = InspectionRunResponse.model_validate(run)
@@ -225,29 +223,6 @@ def get_inspection_run(
     return inspection_run_to_response(db, run)
 
 
-def _queue_inspection_run_job(
-    db: Session,
-    *,
-    project_id: int,
-    run_id: int,
-    queue_fn,
-    queued_status: str = "processing",
-) -> InspectionRunReprocessResponse:
-    storage = StorageService(db)
-    _ensure_project_exists(storage, project_id)
-    run_id_out, job_id = queue_fn(
-        db,
-        project_id=project_id,
-        run_id=run_id,
-    )
-
-    return InspectionRunReprocessResponse(
-        inspection_run_id=run_id_out,
-        job_id=job_id,
-        status=queued_status,
-    )
-
-
 @router.get(
     "/{project_id}/inspections/runs/{run_id}/progress",
     response_model=InspectionRunProgressResponse,
@@ -310,15 +285,20 @@ def reindex_inspection_run_route(
     run_id: int,
     db: Session = Depends(get_db),
 ) -> InspectionRunReprocessResponse:
-    """Re-follow linked PDFs and refresh clues (no master placement)."""
+    """Inspection documents stay stored. AI indexing is not re-run."""
     from services.inspection_run_reprocess import reindex_inspection_run
 
-    return _queue_inspection_run_job(
+    storage = StorageService(db)
+    _ensure_project_exists(storage, project_id)
+    run_id_out, _job_id = reindex_inspection_run(
         db,
         project_id=project_id,
         run_id=run_id,
-        queue_fn=reindex_inspection_run,
-        queued_status="indexing",
+    )
+    return InspectionRunReprocessResponse(
+        inspection_run_id=run_id_out,
+        job_id=0,
+        status="complete",
     )
 
 
@@ -357,14 +337,20 @@ def reprocess_inspection_run_route(
     run_id: int,
     db: Session = Depends(get_db),
 ) -> InspectionRunReprocessResponse:
-    """Index linked files. Placement on the master drawing is not run."""
+    """Inspection documents stay stored. AI analysis is not re-run."""
     from services.inspection_run_reprocess import reprocess_inspection_run
 
-    return _queue_inspection_run_job(
+    storage = StorageService(db)
+    _ensure_project_exists(storage, project_id)
+    run_id_out, _job_id = reprocess_inspection_run(
         db,
         project_id=project_id,
         run_id=run_id,
-        queue_fn=reprocess_inspection_run,
+    )
+    return InspectionRunReprocessResponse(
+        inspection_run_id=run_id_out,
+        job_id=0,
+        status="complete",
     )
 
 

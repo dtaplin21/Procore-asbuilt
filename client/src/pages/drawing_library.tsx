@@ -121,8 +121,9 @@ export default function DrawingLibraryPage() {
             Manage drawings
           </h1>
           <p className="text-sm text-muted-foreground mt-1">
-            Project {projectId} • Master sheets in this project. Canonical master is
-            labeled; open a row to go to the workspace.
+            Project {projectId} • Master sheets in this project. Inspection documents
+            stay on the Inspections page. Canonical master is labeled; open a row to
+            go to the workspace.
           </p>
         </div>
       </div>

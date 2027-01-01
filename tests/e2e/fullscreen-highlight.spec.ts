@@ -4,7 +4,24 @@ if (process.env.PLAYWRIGHT_CHROME_BIN) {
   test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_BIN } });
 }
 
-const OBJECTS_URL = '/objects?projectId=1&drawingId=10';
+const RUN_ID = 15;
+const INSPECTION_TYPE = 'Civil';
+const OBJECTS_URL = `/objects?projectId=1&drawingId=10&run=${RUN_ID}&inspectionType=civil`;
+
+const SAMPLE_RUN = {
+  id: RUN_ID,
+  project_id: 1,
+  master_drawing_id: 10,
+  evidence_id: null,
+  inspection_type: 'Final',
+  status: 'complete',
+  procore_inspection_id: null,
+  started_at: null,
+  completed_at: null,
+  error_message: null,
+  created_at: '2026-12-10T00:00:00Z',
+  updated_at: '2026-12-10T00:00:00Z',
+};
 
 /** Valid 800x600 SVG served as image/svg+xml so the drawing sheet has real dimensions in Chromium. */
 const SHEET_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600">
@@ -26,6 +43,9 @@ interface StoredMarkup {
   createdBy: string;
   createdAt: string;
   updatedAt: string;
+  inspectionRunId: number | null;
+  inspectionLayerId?: number | null;
+  isInspectionHighlight: boolean;
 }
 
 async function setupObjectsMocks(page: Page) {
@@ -34,6 +54,58 @@ async function setupObjectsMocks(page: Page) {
   const createdPayloads: Array<Record<string, unknown>> = [];
   const patchedPayloads: Array<{ id: number; body: Record<string, unknown> }> = [];
   const deletedIds: number[] = [];
+
+  // CI serves the Vite app without the Python API. A failed session check
+  // makes the client treat auth as required and render Sign in instead of the drawing.
+  await page.route(/\/api\/auth\/session(?:\?.*)?$/, (route) =>
+    route.fulfill({
+      json: {
+        auth_required: false,
+        authenticated: false,
+        user: null,
+        companies: [],
+      },
+    }),
+  );
+
+  await page.route(/\/api\/procore\/session(?:\?.*)?$/, (route) =>
+    route.fulfill({
+      json: {
+        connected: false,
+        procore_user_id: null,
+        active_company_id: null,
+      },
+    }),
+  );
+
+  await page.route(/\/api\/objects(?:\?.*)?$/, (route) => route.fulfill({ json: [] }));
+
+  await page.route(/\/api\/projects\/1\/dashboard\/summary(?:\?.*)?$/, (route) =>
+    route.fulfill({
+      json: {
+        project: {
+          id: 1,
+          name: 'Demo Tower A',
+          company_id: 1,
+          masterDrawingId: 10,
+        },
+        masterDrawing: {
+          id: 10,
+          name: 'Master.pdf',
+          updated_at: '2026-12-10T00:00:00Z',
+        },
+        company_context: { project_company_id: 1, matches_active_company: true },
+        sync_health: { connected: false, sync_status: 'idle' },
+        kpis: {
+          total_findings: 0,
+          open_findings: 0,
+          drawings_count: 1,
+          evidence_count: 0,
+          inspections_count: 1,
+        },
+      },
+    }),
+  );
 
   await page.route(/\/api\/projects(\?.*)?$/, (route) =>
     route.fulfill({
@@ -104,21 +176,39 @@ async function setupObjectsMocks(page: Page) {
     route.fulfill({ json: [] }),
   );
 
-  await page.route(/\/api\/projects\/1\/drawings\/10\/regions\/inspection-summary/, (route) =>
+  await page.route(/\/api\/projects\/1\/drawings\/10\/region-inspection-summary/, (route) =>
     route.fulfill({ json: [] }),
   );
 
-  await page.route(/\/api\/projects\/1\/inspections\/runs/, (route) =>
-    route.fulfill({ json: { items: [] } }),
+  await page.route(/\/api\/projects\/1\/inspections\/runs\/15(?:\?.*)?$/, (route) =>
+    route.fulfill({ json: SAMPLE_RUN }),
+  );
+
+  await page.route(/\/api\/projects\/1\/inspections\/runs(?:\?.*)?$/, (route) =>
+    route.fulfill({
+      json: { items: [SAMPLE_RUN], total: 1, limit: 100, offset: 0 },
+    }),
+  );
+
+  await page.route(/\/api\/drawings\/10\/inspection-links(?:\?.*)?$/, (route) =>
+    route.fulfill({ json: [] }),
+  );
+
+  await page.route(/\/api\/drawings\/10\/discrepancies(?:\?.*)?$/, (route) =>
+    route.fulfill({ json: [] }),
+  );
+
+  await page.route(/\/api\/projects\/1\/discrepancies(?:\?.*)?$/, (route) =>
+    route.fulfill({ json: [] }),
   );
 
   await page.route(/\/api\/drawings\/10\/markups\/summary/, (route) =>
     route.fulfill({ json: [] }),
   );
 
-  await page.route(/\/api\/markups\/(\d+)\/pieces$/, async (route) => {
+  await page.route(/\/api\/markups\/(\d+)\/pieces(?:\?.*)?$/, async (route) => {
     const req = route.request();
-    const match = req.url().match(/\/api\/markups\/(\d+)\/pieces$/);
+    const match = req.url().match(/\/api\/markups\/(\d+)\/pieces/);
     const id = match ? Number(match[1]) : -1;
     if (req.method() !== 'PUT') {
       await route.continue();
@@ -169,12 +259,15 @@ async function setupObjectsMocks(page: Page) {
         kind: String(item.kind ?? 'polyline'),
         points: item.points as [number, number][],
         label: (item.label as string | null) ?? null,
-        inspectionType: (item.inspection_type as string | null) ?? null,
+        inspectionType: (item.inspection_type as string | null) ?? INSPECTION_TYPE,
         status: (item.status as string | null) ?? null,
         color: (item.color as string | null) ?? null,
         createdBy: 'inspector',
         createdAt: '2026-12-10T00:00:00Z',
         updatedAt: '2026-12-10T00:00:00Z',
+        inspectionRunId: item.inspection_run_id == null ? null : Number(item.inspection_run_id),
+        inspectionLayerId: 1,
+        isInspectionHighlight: Boolean(item.is_inspection_highlight),
       };
       markups.push(row);
       created.push(row);
@@ -198,12 +291,15 @@ async function setupObjectsMocks(page: Page) {
         kind: String(body.kind ?? 'polyline'),
         points: body.points as [number, number][],
         label: (body.label as string | null) ?? null,
-        inspectionType: (body.inspection_type as string | null) ?? null,
+        inspectionType: (body.inspection_type as string | null) ?? INSPECTION_TYPE,
         status: (body.status as string | null) ?? null,
         color: (body.color as string | null) ?? null,
         createdBy: 'inspector',
         createdAt: '2026-12-10T00:00:00Z',
         updatedAt: '2026-12-10T00:00:00Z',
+        inspectionRunId: body.inspection_run_id == null ? null : Number(body.inspection_run_id),
+        inspectionLayerId: 1,
+        isInspectionHighlight: Boolean(body.is_inspection_highlight),
       };
       markups.push(row);
       await route.fulfill({ status: 201, json: row });
@@ -212,9 +308,9 @@ async function setupObjectsMocks(page: Page) {
     await route.continue();
   });
 
-  await page.route(/\/api\/markups\/(\d+)$/, async (route) => {
+  await page.route(/\/api\/markups\/(\d+)(?:\?.*)?$/, async (route) => {
     const req = route.request();
-    const match = req.url().match(/\/api\/markups\/(\d+)$/);
+    const match = req.url().match(/\/api\/markups\/(\d+)/);
     const id = match ? Number(match[1]) : -1;
     if (req.method() === 'PATCH') {
       const body = req.postDataJSON() as Record<string, unknown>;
@@ -327,13 +423,12 @@ test.describe('Full-screen inspection line highlighting E2E', () => {
 
     // Empty submit shows required field errors and does not POST
     await modal.getByTestId('inspection-save-confirm-button').click();
-    await expect(modal.getByTestId('inspection-number-error')).toBeVisible();
+    await expect(modal.getByTestId('inspection-run-identity')).toBeVisible();
     await expect(modal.getByTestId('inspection-result-error')).toBeVisible();
     await expect(modal.getByTestId('inspection-notes-error')).toBeVisible();
     expect(state.createdPayloads).toHaveLength(0);
 
-    // Fill out required fields and save
-    await modal.getByTestId('inspection-number-input').fill('INS-2026');
+    // Fill out required fields and save against the selected inspection
     await modal.getByTestId('inspection-result-pass').click();
     await modal.getByTestId('inspection-notes-input').fill('Verified full-screen line trace.');
     await modal.getByTestId('inspection-save-confirm-button').click();
@@ -345,6 +440,9 @@ test.describe('Full-screen inspection line highlighting E2E', () => {
       kind: 'polyline',
       status: 'Passed',
       color: '#F97316',
+      inspection_type: INSPECTION_TYPE,
+      inspection_run_id: RUN_ID,
+      is_inspection_highlight: true,
     });
 
     // Persisted highlight renders on the sheet
@@ -356,7 +454,7 @@ test.describe('Full-screen inspection line highlighting E2E', () => {
     await page.mouse.click(box.x + box.width * 0.5, topY);
     const banner = frame.getByTestId('inspection-highlight-banner');
     await expect(banner).toBeVisible();
-    await expect(banner.getByTestId('highlight-banner-inspection-number')).toHaveText('Inspection #INS-2026');
+    await expect(banner.getByTestId('highlight-banner-inspection-number')).toHaveText('Inspection #15');
     await expect(banner.getByTestId('highlight-banner-status')).toHaveText('Passed');
     await expect(banner.getByTestId('highlight-banner-notes')).toHaveText('Verified full-screen line trace.');
 

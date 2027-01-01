@@ -11,6 +11,9 @@ def test_document_ai_configured_false_when_incomplete() -> None:
     s = Settings(
         database_url="postgresql://u:p@localhost:5432/db",
         google_cloud_project="proj",
+        document_ai_processor_id=None,
+        document_ai_gcs_input_bucket=None,
+        document_ai_gcs_output_bucket=None,
     )
     assert document_ai_configured(s) is False
 
