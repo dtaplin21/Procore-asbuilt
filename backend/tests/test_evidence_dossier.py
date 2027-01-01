@@ -21,6 +21,7 @@ from models.models import Drawing, EvidenceDrawingLink, EvidenceRecord
 from scripts.seed_legend_reference import seed
 from services.evidence_investigation_persistence import EvidenceInvestigationPersistResult
 from services.storage import StorageService
+from tests.test_master_sheet_line_inventory import _placable_stats
 
 
 def _unique() -> str:
@@ -392,6 +393,11 @@ def test_build_evidence_dossier_loads_scoped_survey_points_from_indexed_auxiliar
     )
     db_session.add(aux)
     db_session.flush()
+    # Set index_stats_json after flush so aux.id is known. This ensures
+    # get_master_drawing_index_readiness().is_ready_for_matching=True (the
+    # test's intent) even when SHEET_DIGITIZATION_ENABLED=true (CI default).
+    aux.index_stats_json = _placable_stats(drawing_id=cast(int, aux.id))
+    db_session.commit()  # ensure index_stats_json is persisted before dossier build
     storage.create_drawing_region(
         cast(int, aux.id),
         label="Install detail",
