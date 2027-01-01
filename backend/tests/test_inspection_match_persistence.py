@@ -89,15 +89,45 @@ def _seed_collision(db: Session) -> tuple[int, int, int]:
     return cast(int, old_run.id), cast(int, new_evidence.id), cast(int, new_run.id)
 
 
-def test_resolve_exact_run_id_wins_over_colliding_evidence_id(db: Session) -> None:
+def test_resolve_evidence_id_wins_over_colliding_run_pk(db: Session) -> None:
     old_run_id, evidence_id, new_run_id = _seed_collision(db)
     assert old_run_id == evidence_id
 
-    resolved = resolve_inspection_run_id(db, str(old_run_id))
-    assert resolved == old_run_id
+    resolved = resolve_inspection_run_id(db, str(evidence_id))
+    assert resolved == new_run_id
 
     owner = resolve_inspection_run_id(db, str(new_run_id))
     assert owner == new_run_id
+
+
+def test_resolve_exact_run_id_when_no_evidence_row_uses_that_id(db: Session) -> None:
+    old_run_id, evidence_id, _new_run_id = _seed_collision(db)
+    assert old_run_id == evidence_id
+
+    isolated_run_id = 800000 + int(uuid.uuid4().hex[:4], 16) % 10000
+    while db.get(InspectionRun, isolated_run_id) is not None or db.get(EvidenceRecord, isolated_run_id) is not None:
+        isolated_run_id += 1
+
+    drawing_id = db.get(InspectionRun, old_run_id).master_drawing_id
+    isolated_evidence = EvidenceRecord(
+        project_id=db.get(InspectionRun, old_run_id).project_id,
+        type="inspection_doc",
+        title="Isolated evidence",
+        storage_key=f"evidence/{_unique()}.pdf",
+    )
+    db.add(isolated_evidence)
+    db.flush()
+    isolated_run = InspectionRun(
+        id=isolated_run_id,
+        project_id=isolated_evidence.project_id,
+        master_drawing_id=drawing_id,
+        evidence_id=isolated_evidence.id,
+        status="complete",
+    )
+    db.add(isolated_run)
+    db.commit()
+
+    assert resolve_inspection_run_id(db, str(isolated_run_id)) == isolated_run_id
 
 
 def test_resolve_evidence_id_when_no_run_pk_matches(db: Session) -> None:
