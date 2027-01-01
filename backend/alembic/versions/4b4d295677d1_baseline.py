@@ -19,8 +19,6 @@ def _has_table(name: str) -> bool:
 
 
 _JQ_PROJECT_FK = "job_queue_project_id_fkey"
-    """Check if a table exists (matches bootstrap migration)."""
-    return inspect(op.get_bind()).has_table(name)
 
 
 # revision identifiers, used by Alembic.
@@ -28,12 +26,6 @@ revision = "4b4d295677d1"
 down_revision = "b1o2o3t4s5t6"
 branch_labels = None
 depends_on = None
-
-
-def _has_table(name: str) -> bool:
-    """Return whether a table exists. Matches the helper in the bootstrap migration."""
-    return inspect(op.get_bind()).has_table(name)
-_JQ_PROJECT_FK = "job_queue_project_id_fkey"
 
 
 def upgrade() -> None:
