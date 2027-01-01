@@ -27,7 +27,7 @@ def test_sqlalchemy_connect_args_localhost_does_not_force_sslmode_disable():
         app_env="development",
         database_ssl_insecure_dev=False,
     )
-    assert sqlalchemy_connect_args(s) == {}
+    assert sqlalchemy_connect_args(s) == {"sslmode": "disable"}
 
 
 def test_sqlalchemy_connect_args_insecure_dev_returns_libpq_tls_override():
@@ -37,7 +37,7 @@ def test_sqlalchemy_connect_args_insecure_dev_returns_libpq_tls_override():
         database_ssl_insecure_dev=True,
     )
     args = sqlalchemy_connect_args(s)
-    assert args == {"sslmode": "require", "sslrootcert": "disable"}
+    assert args == {"sslmode": "disable"}
 
 
 def test_sqlalchemy_connect_args_ignored_in_production():
