@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from alembic import op
 import sqlalchemy as sa
+from sqlalchemy import inspect, text
 
 
 def _has_table(name: str) -> bool:
@@ -18,8 +19,6 @@ def _has_table(name: str) -> bool:
 
 
 _JQ_PROJECT_FK = "job_queue_project_id_fkey"
-    """Check if a table exists (matches bootstrap migration)."""
-    return inspect(op.get_bind()).has_table(name)
 
 
 # revision identifiers, used by Alembic.
