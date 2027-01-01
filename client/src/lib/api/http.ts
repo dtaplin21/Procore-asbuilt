@@ -6,6 +6,7 @@
 import { Capacitor } from "@capacitor/core";
 
 import { apiUrl } from "@/lib/api/base_url";
+import { nativeApiFetch } from "@/lib/api/native_http";
 import { notifyAiDegraded } from "@/lib/auth_errors";
 import { ApiError } from "@/lib/errors";
 import { readSessionToken } from "@/lib/session_token";
@@ -61,16 +62,10 @@ export async function apiFetch(
   if (token && !headers.has("Authorization")) {
     headers.set("Authorization", `Bearer ${token}`);
   }
-  // Native CapacitorHttp requests omit Origin; the API CSRF gate requires it.
-  if (
-    Capacitor.isNativePlatform() &&
-    !headers.has("Origin") &&
-    typeof window !== "undefined" &&
-    window.location?.origin
-  ) {
-    headers.set("Origin", window.location.origin);
-  }
   try {
+    if (Capacitor.isNativePlatform()) {
+      return await nativeApiFetch(resolveFetchUrl(url), init, headers);
+    }
     return await fetchImpl(resolveFetchUrl(url), {
       credentials: "include",
       ...init,
