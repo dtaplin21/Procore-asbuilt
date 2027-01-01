@@ -66,8 +66,14 @@ describe("InspectionHighlightSaveModal", () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
-  it("displays server error and keeps modal open when save fails", async () => {
-    const onSubmit = vi.fn().mockResolvedValue(false);
+  it("closes immediately after a valid save and does not wait for the server", async () => {
+    let finishSave: ((ok: boolean) => void) | undefined;
+    const onSubmit = vi.fn().mockImplementation(
+      () =>
+        new Promise<boolean>((resolve) => {
+          finishSave = resolve;
+        }),
+    );
     const onOpenChange = vi.fn();
 
     render(
@@ -75,16 +81,12 @@ describe("InspectionHighlightSaveModal", () => {
         open
         strokeCount={1}
         saving={false}
-        error="Network error while saving highlight."
+        error={null}
         inspectionRunId={901}
         inspectionType="Civil"
         onOpenChange={onOpenChange}
         onSubmit={onSubmit}
       />,
-    );
-
-    expect(screen.getByTestId("inspection-save-error")).toHaveTextContent(
-      "Network error while saving highlight.",
     );
 
     fireEvent.click(screen.getByTestId("inspection-result-pass"));
@@ -96,6 +98,8 @@ describe("InspectionHighlightSaveModal", () => {
     await waitFor(() => {
       expect(onSubmit).toHaveBeenCalledTimes(1);
     });
-    expect(onOpenChange).not.toHaveBeenCalledWith(false);
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+
+    finishSave?.(false);
   });
 });

@@ -22,7 +22,6 @@ import WorkspaceStub from "@/pages/workspace";
 import DrawingWorkspacePage from "@/pages/drawing_workspace";
 import DrawingPickerPage from "@/pages/drawing_picker";
 import DrawingLibraryPage from "@/pages/drawing_library";
-import MasterPerceptionPage from "@/pages/testing/master_perception";
 import NotFound from "@/pages/not-found";
 import type { ProcoreConnection } from "@shared/schema";
 
@@ -119,16 +118,6 @@ function Router({
         <Route path="/projects/:projectId/drawings">
           <RouteBoundary path="/drawings">
             <DrawingPickerPage />
-          </RouteBoundary>
-        </Route>
-        <Route path="/testing/master-perception/:masterId">
-          <RouteBoundary path="/master-perception-id">
-            <MasterPerceptionPage />
-          </RouteBoundary>
-        </Route>
-        <Route path="/testing/master-perception">
-          <RouteBoundary path="/master-perception">
-            <MasterPerceptionPage />
           </RouteBoundary>
         </Route>
         <Route path="/settings">

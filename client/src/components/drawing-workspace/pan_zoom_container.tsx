@@ -39,6 +39,8 @@ type Props = {
   fillViewport?: boolean;
   /** Optional toolbar rendered inside the frame so it stays visible in full screen mode. */
   toolbar?: ReactNode;
+  /** Extra controls in the frame header, next to Full view and Reset view. */
+  frameActions?: ReactNode;
   /** Floats above the sheet; it does not pan or zoom with the drawing. */
   overlay?: ReactNode;
 };
@@ -72,6 +74,7 @@ export default function PanZoomContainer({
   onFullScreenChange,
   fillViewport = false,
   toolbar,
+  frameActions,
   overlay,
 }: Props) {
   const [uncontrolledFullScreen, setUncontrolledFullScreen] = useState(false);
@@ -412,6 +415,7 @@ export default function PanZoomContainer({
         </div>
 
         <div className="flex items-center gap-2">
+          {frameActions}
           <button
             type="button"
             onClick={() => setFullScreen(!fullScreen)}

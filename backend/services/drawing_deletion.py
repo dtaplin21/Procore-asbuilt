@@ -10,7 +10,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from pathlib import Path
-from typing import List, Optional, Set, cast
+from typing import List, Optional, Set, Tuple, cast
 
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -114,14 +114,18 @@ def paths_under_upload_root_for_keys(*storage_keys: Optional[str]) -> List[Path]
     return out
 
 
-def delete_drawing_hard(db: Session, project_id: int, drawing_id: int) -> None:
-    """Hard-delete a drawing row, related ORM rows, evidence links, and local upload files.
+@dataclass(frozen=True)
+class DrawingFileCleanup:
+    """Local paths and remote keys to remove after the drawing row is gone."""
 
-    Findings' ``drawing_id`` is cleared via FK (SET NULL). ``projects.master_drawing_id``
-    clears via FK when this drawing was the canonical master.
-    """
-    from shutil import rmtree
+    paths: Tuple[Path, ...]
+    remote_keys: Tuple[str, ...]
 
+
+def delete_drawing_record(
+    db: Session, project_id: int, drawing_id: int
+) -> DrawingFileCleanup:
+    """Remove the drawing row and related records. File cleanup is returned separately."""
     from services.drawing_store import get_drawing, list_drawing_renditions
 
     drawing = get_drawing(db, project_id, drawing_id)
@@ -187,7 +191,17 @@ def delete_drawing_hard(db: Session, project_id: int, drawing_id: int) -> None:
         db.rollback()
         raise
 
-    for path in deduped:
+    return DrawingFileCleanup(
+        paths=tuple(deduped),
+        remote_keys=tuple(dict.fromkeys(remote_keys)),
+    )
+
+
+def cleanup_drawing_files(cleanup: DrawingFileCleanup) -> None:
+    """Remove local upload files and remote objects after the drawing row is gone."""
+    from shutil import rmtree
+
+    for path in cleanup.paths:
         try:
             if path.is_file():
                 path.unlink(missing_ok=True)
@@ -200,5 +214,14 @@ def delete_drawing_hard(db: Session, project_id: int, drawing_id: int) -> None:
 
     from services import object_storage
 
-    for key in dict.fromkeys(remote_keys):
+    for key in cleanup.remote_keys:
         object_storage.delete_object(key)
+
+
+def delete_drawing_hard(db: Session, project_id: int, drawing_id: int) -> None:
+    """Hard-delete a drawing row, related ORM rows, evidence links, and local upload files.
+
+    Findings' ``drawing_id`` is cleared via FK (SET NULL). ``projects.master_drawing_id``
+    clears via FK when this drawing was the canonical master.
+    """
+    cleanup_drawing_files(delete_drawing_record(db, project_id, drawing_id))

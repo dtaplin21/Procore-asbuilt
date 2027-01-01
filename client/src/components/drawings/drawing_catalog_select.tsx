@@ -50,7 +50,7 @@ export function DrawingCatalogSelect({
         <Button
           type="button"
           variant="outline"
-          className="w-full justify-between sm:w-80"
+          className="h-9 w-full justify-between"
           data-testid="drawing-catalog-trigger"
         >
           <span className="truncate">

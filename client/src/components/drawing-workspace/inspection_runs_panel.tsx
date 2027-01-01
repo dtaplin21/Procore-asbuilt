@@ -94,8 +94,7 @@ export default function InspectionRunsPanel({
     useCreateInspectionRun(projectId);
   const { mutateAsync: uploadRunEvidence, isPending: uploadPending } =
     useUploadInspectionRunEvidence(projectId);
-  const { mutate: deleteInspectionRun, isPending: deletePending } =
-    useDeleteInspectionRun(projectId);
+  const { mutate: deleteInspectionRun } = useDeleteInspectionRun(projectId);
 
   const uploadBusy = uploadPending || createRunPending;
   const runDisabled = runPending || hasActiveRun || uploadBusy;
@@ -260,11 +259,15 @@ export default function InspectionRunsPanel({
   };
 
   const handleDeleteRun = (runId: number) => {
+    if (selectedRunId === runId) {
+      onSelectRun?.(null);
+    }
+    toast({
+      title: "Deleting inspection",
+      description: "You can keep using the site while this finishes.",
+    });
     deleteInspectionRun(runId, {
       onSuccess: () => {
-        if (selectedRunId === runId) {
-          onSelectRun?.(null);
-        }
         void refreshInspectionWorkspaceQueries(
           queryClient,
           projectId,
@@ -419,7 +422,6 @@ export default function InspectionRunsPanel({
                 onSelectRun?.(selectedRunId === runId ? null : runId);
               }}
               onDelete={isAdmin ? handleDeleteRun : undefined}
-              deletePending={deletePending}
             />
           ))}
           </ul>

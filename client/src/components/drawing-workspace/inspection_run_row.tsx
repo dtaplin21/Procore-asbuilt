@@ -8,7 +8,8 @@
  */
 
 import type { InspectionRun as SchemaInspectionRun } from "@shared/schema";
-import { FileSearch, Link2, Loader2, Trash2 } from "lucide-react";
+import { useState } from "react";
+import { FileSearch, Link2, Trash2 } from "lucide-react";
 
 import {
   AlertDialog,
@@ -230,7 +231,6 @@ function DeleteInspectionRunButton({
   runId,
   runLabel,
   onDelete,
-  deletePending = false,
   variant = "history",
 }: {
   runId: number;
@@ -239,18 +239,19 @@ function DeleteInspectionRunButton({
   deletePending?: boolean;
   variant?: "history" | "panel";
 }) {
+  const [open, setOpen] = useState(false);
+
   if (!onDelete) {
     return null;
   }
 
   return (
-    <AlertDialog>
+    <AlertDialog open={open} onOpenChange={setOpen}>
       <AlertDialogTrigger asChild>
         <Button
           type="button"
           variant={variant === "panel" ? "ghost" : "outline"}
           size="sm"
-          disabled={deletePending}
           data-testid={`inspection-run-delete-${runId}`}
           className={
             variant === "panel"
@@ -259,14 +260,8 @@ function DeleteInspectionRunButton({
           }
           onClick={(event) => event.stopPropagation()}
         >
-          {deletePending ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
-          ) : (
-            <>
-              <Trash2 className="h-4 w-4" />
-              {variant === "history" ? <span className="ml-1">Delete</span> : null}
-            </>
-          )}
+          <Trash2 className="h-4 w-4" />
+          {variant === "history" ? <span className="ml-1">Delete</span> : null}
         </Button>
       </AlertDialogTrigger>
       <AlertDialogContent>
@@ -282,8 +277,10 @@ function DeleteInspectionRunButton({
           <Button
             type="button"
             variant="destructive"
-            disabled={deletePending}
-            onClick={() => onDelete(runId)}
+            onClick={() => {
+              setOpen(false);
+              onDelete(runId);
+            }}
           >
             Delete inspection
           </Button>

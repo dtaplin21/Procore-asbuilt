@@ -2,6 +2,13 @@ import { Eraser, Highlighter, Save, Undo2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
   DEFAULT_HIGHLIGHT_THICKNESS,
   HIGHLIGHT_COLORS,
   HIGHLIGHT_THICKNESSES,
@@ -101,41 +108,44 @@ export function InspectionHighlightToolbar({
         </div>
 
         {onThickness ? (
-          <div
-            className="flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 p-1"
-            role="group"
-            aria-label="Highlight thickness"
-            data-testid="highlight-thickness-group"
-          >
-            {HIGHLIGHT_THICKNESSES.map((opt) => {
-              const selected = thickness === opt.width;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  title={opt.label}
-                  aria-label={`${opt.label} highlight`}
-                  aria-pressed={selected}
-                  data-testid={`highlight-thickness-${opt.id}`}
-                  disabled={locked}
-                  onClick={() => onThickness(opt.width)}
-                  className={`flex h-9 w-9 touch-manipulation items-center justify-center rounded-md transition disabled:opacity-40 ${
-                    selected
-                      ? "bg-slate-900 text-white shadow-sm"
-                      : "text-slate-700 hover:bg-slate-200"
-                  }`}
-                >
-                  <span
-                    className="block w-5 rounded-full"
-                    style={{
-                      height: Math.max(2, Math.round(opt.width * 0.7)),
-                      backgroundColor: selected ? "#ffffff" : color,
-                    }}
-                  />
-                </button>
+          <Select
+            value={String(thickness)}
+            onValueChange={(value) => {
+              const next = HIGHLIGHT_THICKNESSES.find(
+                (opt) => String(opt.width) === value,
               );
-            })}
-          </div>
+              if (next) onThickness(next.width);
+            }}
+            disabled={locked}
+          >
+            <SelectTrigger
+              className="h-11 w-[168px] touch-manipulation sm:h-12"
+              aria-label="Highlight thickness"
+              data-testid="highlight-thickness-group"
+            >
+              <SelectValue placeholder="Thickness" />
+            </SelectTrigger>
+            <SelectContent className="z-[90]" data-testid="highlight-thickness-menu">
+              {HIGHLIGHT_THICKNESSES.map((opt) => (
+                <SelectItem
+                  key={opt.id}
+                  value={String(opt.width)}
+                  data-testid={`highlight-thickness-${opt.id}`}
+                >
+                  <span className="flex items-center gap-2">
+                    <span
+                      className="block w-6 rounded-full"
+                      style={{
+                        height: Math.max(2, Math.round(opt.width * 0.7)),
+                        backgroundColor: color,
+                      }}
+                    />
+                    {opt.label}
+                  </span>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         ) : null}
 
         {onToggleErasing ? (

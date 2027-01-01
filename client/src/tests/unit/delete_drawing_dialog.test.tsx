@@ -38,9 +38,17 @@ describe("DeleteDrawingDialog", () => {
     mocks.deleteProjectDrawing.mockResolvedValue(undefined);
   });
 
-  it("shows 'Are you sure?' and sends DELETE immediately when Delete is clicked", async () => {
+  it("closes immediately when Delete is clicked and finishes the delete in the background", async () => {
     const onOpenChange = vi.fn();
+    const onDeleteStarted = vi.fn();
     const onDeleteSuccess = vi.fn();
+    let finishDelete: (() => void) | undefined;
+    mocks.deleteProjectDrawing.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          finishDelete = resolve;
+        }),
+    );
 
     renderWithQuery(
       <DeleteDrawingDialog
@@ -48,6 +56,7 @@ describe("DeleteDrawingDialog", () => {
         drawing={{ id: 101, name: "Floor-1.pdf" }}
         open
         onOpenChange={onOpenChange}
+        onDeleteStarted={onDeleteStarted}
         onDeleteSuccess={onDeleteSuccess}
       />
     );
@@ -57,14 +66,21 @@ describe("DeleteDrawingDialog", () => {
 
     const deleteBtn = screen.getByTestId("delete-drawing-confirm");
     expect(deleteBtn).not.toBeDisabled();
+    expect(deleteBtn).toHaveTextContent("Delete");
 
     fireEvent.click(deleteBtn);
 
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    expect(onDeleteStarted).toHaveBeenCalledWith(101);
+    expect(mocks.deleteProjectDrawing).toHaveBeenCalledWith(2, 101);
+    expect(onDeleteSuccess).not.toHaveBeenCalled();
+    expect(screen.queryByText("Deleting…")).not.toBeInTheDocument();
+
+    finishDelete?.();
+
     await waitFor(() => {
-      expect(mocks.deleteProjectDrawing).toHaveBeenCalledWith(2, 101);
       expect(onDeleteSuccess).toHaveBeenCalledWith(101);
     });
-    expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
   it("does not delete when Cancel is clicked", () => {

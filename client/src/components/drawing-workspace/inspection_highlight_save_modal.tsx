@@ -68,24 +68,20 @@ export function InspectionHighlightSaveModal({
     }
 
     setFieldErrors({});
-    const ok = await onSubmit({
+    const metadata = {
       inspectionNumber:
         inspectionRunId != null ? String(inspectionRunId) : (inspectionType ?? "").trim(),
       result: result as InspectionHighlightResult,
       notes: notes.trim(),
-    });
-    if (ok) {
-      onOpenChange(false);
-    }
+    };
+    onOpenChange(false);
+    void onSubmit(metadata);
   }
 
   return (
     <DialogPrimitive.Root
       open={open}
-      onOpenChange={(nextOpen) => {
-        if (saving && !nextOpen) return;
-        onOpenChange(nextOpen);
-      }}
+      onOpenChange={onOpenChange}
     >
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="fixed inset-0 z-[100] bg-black/70" />
