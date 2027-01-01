@@ -12,7 +12,6 @@ import DrawingWorkspaceLayout from "@/components/drawing-workspace/drawing_works
 import { ErrorState } from "@/components/error-state";
 import WorkspaceLoadingState from "@/components/drawing-workspace/workspace_loading_state";
 import { useDrawingWorkspace } from "@/hooks/use_drawing_workspace";
-import { toast } from "@/hooks/use-toast";
 import { fetchProjectDashboardSummary } from "@/lib/api/projects";
 import { objectsPagePath, workspacePathToObjectsUrl } from "@/lib/objectsRoute";
 import {
@@ -160,12 +159,8 @@ export function DrawingWorkspaceBody({
       drawing={routeDrawingForDelete}
       open={deleteDialogOpen}
       onOpenChange={setDeleteDialogOpen}
-      onDeleteSuccess={(deletedId) => {
+      onDeleteStarted={(deletedId) => {
         if (deletedId !== parsedDrawingId) return;
-        toast({
-          title: "Drawing deleted",
-          description: "Removed from this project.",
-        });
         setLocation(`/projects/${projectId}/drawings`);
       }}
     />

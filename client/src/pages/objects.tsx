@@ -54,10 +54,7 @@ import { useCanonicalMasterDrawing } from "@/hooks/use_canonical_master_drawing"
 import { useObjectsQueryParams } from "@/hooks/use_objects_query_params";
 import { apiUrl } from "@/lib/api/base_url";
 import { useDrawingIndexStatus } from "@/hooks/use_drawing_index_status";
-import {
-  formatDrawingIndexSummary,
-  isDrawingIndexInProgress,
-} from "@/lib/drawing-index/format_index_summary";
+import { isDrawingIndexInProgress } from "@/lib/drawing-index/format_index_summary";
 import { fetchMasterDrawing } from "@/lib/api/drawing_workspace";
 import type { RenderableRegion } from "@/lib/drawing-regions/region_display";
 import { objectsPagePathWithParams } from "@/lib/objectsRoute";
@@ -174,7 +171,6 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
     selectedProjectId,
     selectedMasterDrawingId,
   );
-  const indexSummary = formatDrawingIndexSummary(drawingIndexQuery.data);
   const indexInProgress = isDrawingIndexInProgress(drawingIndexQuery.data?.status);
 
   const { data: objects, isLoading, error: objectsError } = useQuery<DrawingObject[]>({
@@ -448,25 +444,27 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
               {selectedProjectId != null ? (
                 <div className="space-y-1">
                   <div className="space-y-1" data-testid="objects-master-header">
-                    <p className="text-sm text-muted-foreground">Drawing</p>
                     {canonicalLoading ? (
                       <p className="text-sm text-muted-foreground">Loading…</p>
                     ) : (
-                      <div className="flex flex-wrap items-center gap-2">
-                        <DrawingCatalogSelect
-                          projectId={selectedProjectId}
-                          selectedDrawingId={selectedMasterDrawingId}
-                          selectedName={masterDrawingName}
-                          onSelect={handleChooseDrawing}
-                        />
-                        <div className="flex min-w-[220px] flex-col gap-1">
+                      <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+                        <div className="flex min-w-0 flex-col gap-1 sm:w-80">
+                          <p className="text-sm text-muted-foreground">Drawing</p>
+                          <DrawingCatalogSelect
+                            projectId={selectedProjectId}
+                            selectedDrawingId={selectedMasterDrawingId}
+                            selectedName={masterDrawingName}
+                            onSelect={handleChooseDrawing}
+                          />
+                        </div>
+                        <div className="flex min-w-[220px] flex-col gap-1 sm:w-60">
                           <p className="text-sm text-muted-foreground">Inspection</p>
                           <Select
                             value={selectedInspectionTypeSlug ?? undefined}
                             onValueChange={handleSelectInspectionType}
                           >
                             <SelectTrigger
-                              className="w-[240px]"
+                              className="h-9 w-full"
                               data-testid="objects-inspection-select"
                             >
                               <SelectValue placeholder="Select inspection" />
@@ -486,7 +484,7 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
                         <Button
                           type="button"
                           variant="outline"
-                          size="sm"
+                          className="h-9 shrink-0"
                           data-testid="objects-upload-drawing-button"
                           onClick={() => setUploadDialogOpen(true)}
                         >
@@ -513,33 +511,6 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
                         ? `: ${drawingIndexQuery.data.error}`
                         : ""}
                     </p>
-                  ) : null}
-                  {selectedMasterDrawingId != null ? (
-                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                      {indexSummary ? (
-                        <p
-                          className="text-xs text-muted-foreground"
-                          data-testid="objects-index-summary"
-                        >
-                          {indexSummary}
-                        </p>
-                      ) : null}
-                      {isAdmin ? (
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          className="text-destructive hover:text-destructive"
-                          data-testid="objects-delete-upload-button"
-                          onClick={() => setDeleteDialogOpen(true)}
-                        >
-                          <Trash2 className="mr-1.5 h-3.5 w-3.5" />
-                          Delete upload
-                        </Button>
-                      </div>
-                      ) : null}
-                    </div>
                   ) : null}
                 </div>
               ) : null}
@@ -643,6 +614,20 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
                   canvasTool={selectedTool}
                   fitToken={fitToken}
                   touchInspection
+                  frameActions={
+                    isAdmin ? (
+                      <button
+                        type="button"
+                        className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-destructive/40 text-destructive hover:bg-destructive/10"
+                        data-testid="objects-delete-upload-button"
+                        aria-label="Delete upload"
+                        title="Delete upload"
+                        onClick={() => setDeleteDialogOpen(true)}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    ) : null
+                  }
                 />
               )}
               </div>
@@ -897,50 +882,6 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
         </Card>
       )}
 
-      {/* Status Legend (clickable quick filters) */}
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="text-sm font-medium">Status Legend</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by status">
-            <button
-              type="button"
-              data-testid="status-legend-all"
-              aria-pressed={statusFilter === "all"}
-              onClick={() => setStatusFilter("all")}
-              className={`flex items-center gap-2 rounded-full border px-3 py-1 text-sm transition ${
-                statusFilter === "all"
-                  ? "border-primary bg-primary/10 font-medium text-foreground"
-                  : "border-border text-muted-foreground hover:bg-muted"
-              }`}
-            >
-              All Statuses
-            </button>
-            {Object.entries(statusConfig).map(([key, config]) => {
-              const active = statusFilter === key;
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  data-testid={`status-legend-${key}`}
-                  aria-pressed={active}
-                  onClick={() => setStatusFilter(active ? "all" : key)}
-                  className={`flex items-center gap-2 rounded-full border px-3 py-1 text-sm transition ${
-                    active
-                      ? "border-primary bg-primary/10 font-medium text-foreground"
-                      : "border-border text-muted-foreground hover:bg-muted"
-                  }`}
-                >
-                  <span className={`w-3 h-3 rounded-full ${config.color}`} />
-                  <span>{config.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </CardContent>
-      </Card>
-
       {selectedProjectId != null ? (
         <UploadDrawingModal
           open={uploadDialogOpen}
@@ -962,19 +903,23 @@ export default function Objects({ procoreUserId }: { procoreUserId?: string | nu
         />
       ) : null}
 
-      {selectedProjectId != null && selectedMasterDrawingId != null ? (
+      {selectedProjectId != null ? (
         <DeleteDrawingDialog
           projectId={selectedProjectId}
-          drawing={{
-            id: selectedMasterDrawingId,
-            name:
-              masterDrawingName ??
-              masterWorkspaceQuery.data?.name ??
-              `Drawing ${selectedMasterDrawingId}`,
-          }}
+          drawing={
+            selectedMasterDrawingId != null
+              ? {
+                  id: selectedMasterDrawingId,
+                  name:
+                    masterDrawingName ??
+                    masterWorkspaceQuery.data?.name ??
+                    `Drawing ${selectedMasterDrawingId}`,
+                }
+              : null
+          }
           open={deleteDialogOpen}
           onOpenChange={setDeleteDialogOpen}
-          onDeleteSuccess={(deletedId) => {
+          onDeleteStarted={(deletedId) => {
             queryClient.removeQueries({
               queryKey: ["objects-workspace-drawing", selectedProjectId, deletedId],
             });

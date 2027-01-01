@@ -140,6 +140,7 @@ describe("DrawingViewer full-screen inspection highlighting flow", () => {
     // Toolbar and color swatches must be rendered INSIDE the full-screen frame
     const toolbar = within(frame).getByTestId("inspection-highlight-toolbar");
     expect(within(toolbar).getByTestId("highlight-color-orange")).toBeInTheDocument();
+    expect(within(toolbar).getByTestId("highlight-thickness-group")).toBeInTheDocument();
     expect(within(toolbar).getByTestId("highlight-erase-button")).toBeInTheDocument();
 
     // Choose orange color (arms highlight mode)
@@ -258,7 +259,7 @@ describe("DrawingViewer full-screen inspection highlighting flow", () => {
     expect(screen.getByTestId("highlight-save-button")).toBeDisabled();
   });
 
-  it("shows an error inside the modal and preserves unsaved strokes if persistence fails", async () => {
+  it("closes the save modal immediately and preserves unsaved strokes if persistence fails", async () => {
     mockCreateMarkups.mockRejectedValue(new Error("Server unreachable"));
 
     renderViewer();
@@ -277,10 +278,8 @@ describe("DrawingViewer full-screen inspection highlighting flow", () => {
     fireEvent.click(within(modal).getByTestId("inspection-save-confirm-button"));
 
     await waitFor(() => {
-      expect(screen.getByTestId("inspection-save-error")).toBeInTheDocument();
+      expect(screen.queryByTestId("inspection-highlight-save-modal")).not.toBeInTheDocument();
     });
-    // Modal stays open and unsaved stroke is not lost
-    expect(screen.getByTestId("inspection-highlight-save-modal")).toBeInTheDocument();
     expect(screen.getByTestId("highlight-unsaved-count")).toHaveTextContent("1 unsaved stroke");
   });
 

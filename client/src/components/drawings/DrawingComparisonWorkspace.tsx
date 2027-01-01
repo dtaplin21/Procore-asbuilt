@@ -3,7 +3,7 @@
  * Used on Objects (parent-owned overlays) and the legacy drawing workspace route.
  */
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 
 import DrawingViewer from "@/components/drawings/DrawingViewer";
 import {
@@ -45,6 +45,8 @@ export type DrawingComparisonWorkspaceProps = {
   fitToken?: number;
   /** Finger highlighting on the master sheet. Skips match-overlay chrome. */
   touchInspection?: boolean;
+  /** Controls shown in the viewer frame header, including full view. */
+  frameActions?: ReactNode;
 };
 
 export function DrawingComparisonWorkspace({
@@ -65,6 +67,7 @@ export function DrawingComparisonWorkspace({
   canvasTool = "select",
   fitToken = 0,
   touchInspection = false,
+  frameActions,
 }: DrawingComparisonWorkspaceProps) {
   const [showChangesOnly, setShowChangesOnly] = useState(false);
   const [showInspectionStatuses, setShowInspectionStatuses] = useState(true);
@@ -198,6 +201,7 @@ export function DrawingComparisonWorkspace({
           canvasTool={canvasTool}
           fitToken={fitToken}
           touchInspection={touchInspection}
+          frameActions={frameActions}
         />
       </div>
     </div>

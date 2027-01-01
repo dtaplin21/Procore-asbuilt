@@ -305,6 +305,40 @@ export function useDeleteInspectionRun(projectId: number | null) {
       }
       await deleteInspectionRun(String(projectId), String(runId));
     },
+    onMutate: async (runId) => {
+      if (projectId == null) return;
+      await queryClient.cancelQueries({
+        predicate: (query) => {
+          const key = query.queryKey[0];
+          return (
+            typeof key === "string" &&
+            key.includes(`/api/projects/${projectId}/inspections/runs`)
+          );
+        },
+      });
+      queryClient.setQueriesData<InspectionRunListResponse>(
+        {
+          predicate: (query) => {
+            const key = query.queryKey[0];
+            return (
+              typeof key === "string" &&
+              key.includes(`/api/projects/${projectId}/inspections/runs`) &&
+              !key.includes(`/inspections/runs/`)
+            );
+          },
+        },
+        (current) => {
+          if (!current) return current;
+          const items = current.items.filter((run) => run.id !== runId);
+          const removed = current.items.length - items.length;
+          return {
+            ...current,
+            items,
+            total: Math.max(0, current.total - removed),
+          };
+        },
+      );
+    },
     onSuccess: () => {
       if (projectId != null) {
         void queryClient.invalidateQueries({
@@ -320,6 +354,19 @@ export function useDeleteInspectionRun(projectId: number | null) {
           queryKey: [`/api/projects/${projectId}/evidence`],
         });
         void invalidateProjectDrawingListQueries(queryClient, projectId);
+      }
+    },
+    onError: () => {
+      if (projectId != null) {
+        void queryClient.invalidateQueries({
+          predicate: (query) => {
+            const key = query.queryKey[0];
+            return (
+              typeof key === "string" &&
+              key.includes(`/api/projects/${projectId}/inspections/runs`)
+            );
+          },
+        });
       }
     },
   });

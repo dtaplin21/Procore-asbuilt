@@ -60,8 +60,7 @@ export default function Inspections() {
 
   const runs = runsData?.items ?? [];
 
-  const { mutate: deleteInspectionRun, isPending: deletePending } =
-    useDeleteInspectionRun(selectedProjectId);
+  const { mutate: deleteInspectionRun } = useDeleteInspectionRun(selectedProjectId);
 
   const progressRun = useMemo(
     () => pickInspectionProgressRun(runs),
@@ -74,6 +73,10 @@ export default function Inspections() {
   );
 
   const handleDeleteRun = (runId: number) => {
+    toast({
+      title: "Deleting inspection",
+      description: "You can keep using the site while this finishes.",
+    });
     deleteInspectionRun(runId, {
       onSuccess: () => {
         toast({
@@ -257,7 +260,6 @@ export default function Inspections() {
               run={run}
               projectId={String(selectedProjectId)}
               onDelete={isAdmin ? handleDeleteRun : undefined}
-              deletePending={deletePending}
             />
           ))}
           </ul>

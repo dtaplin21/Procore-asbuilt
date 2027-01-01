@@ -1,5 +1,5 @@
 from errors import DrawingNotFound, Forbidden, NotFound, ProjectNotFound
-from fastapi import APIRouter, Depends, File, Query, Request, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Query, Request, UploadFile
 from fastapi.responses import FileResponse
 
 from sqlalchemy.orm import Session
@@ -10,6 +10,7 @@ from api.security import company_ids_for_user, require_company_role
 from config import settings
 from services.drawing_workspace import drawing_file_api_path, serialize_drawing_for_workspace
 from services.drawing_render_jobs import enqueue_drawing_render_job
+from services.drawing_deletion import cleanup_drawing_files, delete_drawing_record
 from services.storage import StorageService
 from models.schemas import (
     LocalProjectCreate,
@@ -223,15 +224,17 @@ def delete_project_drawing(
     project_id: int,
     drawing_id: int,
     request: Request,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
 ):
-    """Hard-delete a drawing and its local files. Related DB rows cascade or are cleared per FK rules."""
+    """Hard-delete a drawing. File cleanup continues after the response is sent."""
     storage = StorageService(db)
     project = storage.get_project(project_id)
     if project is None:
         raise ProjectNotFound("Project not found", details={"project_id": project_id})
     require_company_role(request, db, int(project.company_id), {"admin"})
-    storage.delete_drawing_hard(project_id, drawing_id)
+    cleanup = delete_drawing_record(db, project_id, drawing_id)
+    background_tasks.add_task(cleanup_drawing_files, cleanup)
 
 
 @router.get(

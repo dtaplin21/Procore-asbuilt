@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 
 import DrawingOverlayLayer from "@/components/drawing-workspace/drawing_overlay_layer";
@@ -106,6 +106,8 @@ type Props = {
    * and saves the stroke as an inspected area. Automatic match overlays stay off.
    */
   touchInspection?: boolean;
+  /** Controls shown in the viewer frame header, including full view. */
+  frameActions?: ReactNode;
 };
 
 export default function DrawingViewer({
@@ -128,6 +130,7 @@ export default function DrawingViewer({
   canvasTool = "select",
   fitToken = 0,
   touchInspection = false,
+  frameActions,
 }: Props) {
   const layoutRef = useRef<HTMLDivElement | null>(null);
   const layoutSize = useResizeObserver(layoutRef);
@@ -463,6 +466,10 @@ export default function DrawingViewer({
       if (draftStrokes.length === 0 || savingHighlight || !highlightEnabled || !drawingInspectionType) return false;
       setSavingHighlight(true);
       setSaveError(null);
+      toast({
+        title: "Saving inspection",
+        description: "You can keep using the site while this finishes.",
+      });
       const total = draftStrokes.length;
       const label = formatInspectionHighlightLabel({
         inspectionNumber: metadata.inspectionNumber,
@@ -503,6 +510,11 @@ export default function DrawingViewer({
             "Could not save the highlight. Please check your connection and try again.",
           );
         setSaveError(message);
+        toast({
+          title: "Save failed",
+          description: message,
+          variant: "destructive",
+        });
         return false;
       } finally {
         setSavingHighlight(false);
@@ -806,6 +818,7 @@ export default function DrawingViewer({
           onFullScreenChange={setFullScreen}
           toolbar={touchToolbar}
           overlay={highlightCardOverlay}
+          frameActions={frameActions}
         >
           <div
             ref={layoutRef}
