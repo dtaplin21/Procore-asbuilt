@@ -92,9 +92,6 @@ def expand_clue_value(
         if re.search(rf"\b{re.escape(phrase)}\b", lowered):
             pending.append(phrase)
 
-    for key, terms in EXPANSIONS.items():
-        if key in normalized or any(k in normalized for k in key.split()):
-            expanded.extend(terms)
     # Single-token abbreviations (SS -> SAN, sewer lateral, ...).
     # Keep hyphenated codes such as SS-3 intact so they are not treated as SS.
     for token in _TOKEN_RE.findall(lowered):
